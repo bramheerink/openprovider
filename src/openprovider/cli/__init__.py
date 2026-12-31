@@ -10,7 +10,7 @@ from typing import Final
 
 from ..errors import OpenproviderError
 from .login import connect
-from .output import printable, show_line
+from .output import allow_any_encoding, printable, show_line
 from .parser import build_parser
 
 EXIT_ERROR: Final = 1
@@ -26,6 +26,7 @@ class _Formatter(logging.Formatter):
 
 
 def main(argv: Sequence[str] | None = None) -> None:
+    allow_any_encoding()
     handler = logging.StreamHandler()
     handler.setFormatter(_Formatter("%(levelname)s %(message)s"))
     logging.basicConfig(handlers=[handler])

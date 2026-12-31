@@ -383,3 +383,17 @@ def test_an_extension_is_sold_for_at_least_a_year(client: Client, api: FakeApi) 
     api.tlds = [tld("aa", 1, 1, min_years=0)]
     with pytest.raises(UnexpectedResponseError):
         tlds.list_tlds(client)
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("xn--caf-dma.nl", "café.nl"),
+        ("example.nl", "example.nl"),
+        ("xn--strae-oqa.de", "xn--strae-oqa.de"),  # ß: Python would read it as "ss"
+        ("xn--99999999.nl", "xn--99999999.nl"),
+        ("café.nl", "café.nl"),
+    ],
+)
+def test_name_as_people_write_it(name: str, shown: str) -> None:
+    assert domains.to_unicode(name) == shown

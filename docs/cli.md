@@ -206,6 +206,10 @@ address.street: Dam
 address.city: Amsterdam
 ```
 
+You can type names with other letters, such as `café.nl`. The API and the tool use their `xn--`
+form; lists also show the readable one, at the end of the line. Whether an extension accepts a
+letter is up to its registry: you get its answer.
+
 ## In scripts
 
 Results go to standard output, as a table or with `--json` as JSON. Everything else goes to

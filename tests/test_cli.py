@@ -560,3 +560,31 @@ def test_errors_and_warnings_are_safe_to_show(
 @pytest.mark.parametrize("text", ["café 日本 👩\u200d💻", "two\nlines", "a\tb"])
 def test_ordinary_text_is_shown_as_it_is(text: str) -> None:
     assert printable(text) == text
+
+
+def test_readable_name_is_shown_last(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+    api.lists["/dns/zones"] = [{"name": "xn--caf-dma.nl", "type": "master"}, {"name": "a.nl"}]
+    cli.main(["zones"])
+    first, second = capsys.readouterr().out.splitlines()
+    assert first.startswith("xn--caf-dma.nl ")
+    assert first.endswith("  (café.nl)")
+    assert "(" not in second
+    api.tlds = [tld("nl", 5, 6)]
+    cli.main(["check", "café.nl"])
+    line = capsys.readouterr().out
+    assert line.startswith("xn--caf-dma.nl ")
+    assert line.endswith("(café.nl)\n")
+
+
+@pytest.mark.parametrize("options", [[], ["--json"]])
+def test_output_that_is_not_utf8(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch, options: list[str]
+) -> None:
+    api.lists["/dns/zones"] = [{"name": "xn--caf-dma.nl", "type": "é日𝄞"}]
+    written = io.BytesIO()
+    monkeypatch.setattr("sys.stdout", io.TextIOWrapper(written, encoding="ascii"))
+    cli.main(["zones", *options])
+    text = written.getvalue().decode("ascii")
+    assert r"\u00e9\u65e5\ud834\udd1e" in text
+    if options:
+        assert json.loads(text)[0]["type"] == "é日𝄞"

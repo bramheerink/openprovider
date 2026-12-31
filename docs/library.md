@@ -130,7 +130,7 @@ says that the login has expired, it is sent once more: the first one was refused
 
 - **Names** are sent in lower case, without a final dot and in their `xn--` form. `x.co.uk` is
   split at the first dot. Letters that two IDNA standards treat differently, such as `ß`, are
-  refused.
+  refused. `domains.to_unicode` gives the readable form, to show next to the real name.
 - **Input** that cannot be right is refused before anything is sent: names, handles, periods,
   email addresses and DNS values that do not fit their type. Rules that differ per registry are
   left to Openprovider.

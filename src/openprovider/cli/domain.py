@@ -12,6 +12,7 @@ from ..errors import DnssecError
 from .output import (
     NO_COST,
     UNKNOWN_COST,
+    readable,
     refuse_secrets,
     require,
     run_change,
@@ -84,7 +85,7 @@ def cmd_domains(client: Client, args: argparse.Namespace) -> None:
     for d in rows:
         show_line(
             f"{d.name!s:35} {d.status:5} exp {d.expires}  autorenew={d.autorenew}  "
-            f"ns={d.ns_group or ','.join(d.nameservers)}"
+            f"ns={d.ns_group or ','.join(d.nameservers)}{readable(d.name)}"
         )
     show_line(f"{len(rows)} domains", sys.stderr)
 

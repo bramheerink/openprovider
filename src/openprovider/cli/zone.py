@@ -5,7 +5,7 @@ import sys
 
 from .. import dns, domains, preflight
 from ..client import Client
-from .output import NO_COST, require, run_change, show_difference, show_json, show_line
+from .output import NO_COST, readable, require, run_change, show_difference, show_json, show_line
 
 
 def cmd_zones(client: Client, args: argparse.Namespace) -> None:
@@ -13,7 +13,7 @@ def cmd_zones(client: Client, args: argparse.Namespace) -> None:
     if args.json:
         return show_json([z.raw for z in rows])
     for z in rows:
-        show_line(f"{z.name:35} {z.type:7} {z.provider}")
+        show_line(f"{z.name:35} {z.type:7} {z.provider}{readable(z.name)}")
 
 
 def cmd_dns(client: Client, args: argparse.Namespace) -> None:

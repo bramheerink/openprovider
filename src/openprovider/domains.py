@@ -49,6 +49,17 @@ class DomainName:
         return {"name": self.name, "extension": self.extension}
 
 
+def to_unicode(name: str) -> str:
+    """How people write a name: "xn--caf-dma.nl" is "café.nl". Other names stay as they are.
+
+    Only to show next to the real name: letters of different scripts can look the same.
+    """
+    try:
+        return name.encode("ascii").decode("idna")
+    except UnicodeError:
+        return name
+
+
 def parse_domain(text: str) -> DomainName:
     """Split at the first dot: "example.co.uk" is "example" + "co.uk".
 
