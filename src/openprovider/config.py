@@ -5,6 +5,7 @@ import os
 import shlex
 import stat
 import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from ipaddress import ip_address
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit
 
+from . import _validate
 from ._files import write_private
 from .errors import ConfigError, MissingCredentialsError
 
@@ -37,7 +39,10 @@ class Config:
     """Where to keep the login token and price list between runs; None keeps nothing."""
 
     def __post_init__(self) -> None:
-        url = urlsplit(self.api_url)
+        try:
+            url = urlsplit(self.api_url)
+        except ValueError as e:
+            raise ConfigError(f"not a web address: OPENPROVIDER_API={self.api_url}: {e}") from e
         if not url.hostname or url.scheme not in ("http", "https"):
             raise ConfigError(f"not a web address: OPENPROVIDER_API={self.api_url}")
         if url.scheme == "http" and url.hostname not in LOCAL_HOSTS:
@@ -88,21 +93,31 @@ def load_config(
 def save_credentials(username: str, password: str | None, path: Path = CREDENTIALS_FILE) -> None:
     """Store the username, and the password if given. Other lines in the file stay."""
     path = path.expanduser()
+    # A line break in one of them would add a setting.
+    _validate.text(username, "the username")
+    if password is not None:
+        _validate.text(password, "the password")
     replaced = {"OPENPROVIDER_USERNAME", "OPENPROVIDER_PASSWORD"}
     if password is not None:
         replaced.add("OPENPROVIDER_PASSWORD_COMMAND")
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    kept = [line for line in lines if _parse_line(line)[0] not in replaced]
+    kept = [line for line in _read_lines(path) if _parse_line(line)[0] not in replaced]
     new = [f'OPENPROVIDER_USERNAME="{username}"']
     if password is not None:
         new.append(f'OPENPROVIDER_PASSWORD="{password}"')
     write_private(path, "\n".join([*new, *kept]) + "\n")
 
 
+def _read_lines(path: Path) -> list[str]:
+    try:
+        return path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeDecodeError) as e:
+        raise ConfigError(f"cannot read {path}: {e}") from e
+
+
 def _read_file(path: Path) -> dict[str, str]:
-    if not path.exists():
-        return {}
-    values = dict(map(_parse_line, path.read_text(encoding="utf-8").splitlines()))
+    values = dict(map(_parse_line, _read_lines(path)))
     if values.get("OPENPROVIDER_PASSWORD") and path.stat().st_mode & (stat.S_IRGRP | stat.S_IROTH):
         log.warning("others can read your password: chmod 600 %s", path)
     return values
@@ -134,12 +149,18 @@ def _password(
 
 
 def _run_password_command(command: str) -> str:
-    """What the command prints. It can use the terminal to ask you something."""
+    """The first line the command prints. It can use the terminal to ask you something."""
+    # Input that is not from a terminal is for openprovider, such as names to check.
+    stdin = None if sys.stdin and sys.stdin.isatty() else subprocess.DEVNULL
     try:
-        done = subprocess.run(shlex.split(command), stdout=subprocess.PIPE, text=True, check=True)
-    except (OSError, ValueError, subprocess.CalledProcessError) as e:
+        done = subprocess.run(
+            shlex.split(command), stdin=stdin, stdout=subprocess.PIPE, text=True, check=False
+        )
+    except (OSError, ValueError) as e:
         raise ConfigError(f"OPENPROVIDER_PASSWORD_COMMAND failed: {e}") from e
-    password = done.stdout.rstrip("\r\n")
+    if done.returncode != 0:  # without the command itself: its arguments can be secret
+        raise ConfigError(f"OPENPROVIDER_PASSWORD_COMMAND failed with status {done.returncode}")
+    password = done.stdout.partition("\n")[0].rstrip("\r")
     if not password:
         raise ConfigError("OPENPROVIDER_PASSWORD_COMMAND printed nothing")
     return password

@@ -27,8 +27,9 @@ CLI.
 Without a stored password, `openprovider` asks for it when it has to log in. A login
 lasts two days; its token is kept in `~/.cache/openprovider`, readable by you alone.
 
-To use a password manager, put the command that prints the password in the file. Your
-password manager then decides whether to ask you for permission:
+To use a password manager, put the command that prints the password in the file. The
+first line it prints is the password. Your password manager then decides whether to ask
+you for permission:
 
 ```sh
 OPENPROVIDER_PASSWORD_COMMAND=pass show openprovider

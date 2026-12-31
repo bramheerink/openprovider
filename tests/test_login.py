@@ -8,7 +8,15 @@ from pathlib import Path
 import pytest
 from conftest import FakeApi
 
-from openprovider import Client, Config, ConfigError, MissingCredentialsError, cli, load_config
+from openprovider import (
+    Client,
+    Config,
+    ConfigError,
+    InvalidInputError,
+    MissingCredentialsError,
+    cli,
+    load_config,
+)
 from openprovider.config import KEYS, save_credentials
 
 
@@ -91,15 +99,62 @@ def test_new_login(terminal: Start, credentials: Path, answer: str, is_stored: b
     assert stat.S_IMODE(credentials.stat().st_mode) == 0o600
 
 
+def test_first_login_asks_everything_once(terminal: Start, credentials: Path) -> None:
+    questions = terminal("user\ny\n", "secret")
+    cli.main(["login", "--new"])
+    assert questions == ["Openprovider password for user: "]
+    assert load_config(credentials).password == "secret"
+
+
+@pytest.mark.parametrize("lines", ["", "\n"])
+def test_no_username_typed(api: FakeApi, terminal: Start, credentials: Path, lines: str) -> None:
+    terminal(lines, "secret")
+    with pytest.raises(SystemExit) as e:
+        cli.main(["login", "--new"])
+    assert (e.value.code, api.logins, credentials.exists()) == (1, 0, False)
+
+
+def test_end_of_input_at_the_password(
+    terminal: Start, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def getpass(question: str) -> str:
+        raise EOFError
+
+    terminal("user\n", "")
+    monkeypatch.setattr("getpass.getpass", getpass)
+    with pytest.raises(SystemExit):
+        cli.main(["reseller"])
+    assert "error: no answer" in capsys.readouterr().err
+
+
+def test_earlier_login_is_enough_without_a_terminal(
+    api: FakeApi,
+    terminal: Start,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    save_credentials("user", None)
+    monkeypatch.setattr("sys.stdin", io.StringIO())
+    with pytest.raises(SystemExit):
+        cli.main(["reseller"])
+    assert "no password for user" in capsys.readouterr().err
+    terminal("", "secret")
+    cli.main(["login"])
+    monkeypatch.setattr("sys.stdin", io.StringIO())
+    cli.main(["reseller"])
+    assert api.logins == 1
+
+
 @pytest.mark.parametrize(("options", "password"), [([], "wrong"), (["-n"], "secret")])
 def test_nothing_is_stored(
     terminal: Start, credentials: Path, options: list[str], password: str
 ) -> None:
-    terminal("user\ny\n", password)
+    questions = terminal("user\ny\n", password)
     try:
         cli.main(["login", "--new", *options])
     except SystemExit:
         assert password == "wrong"
+    assert len(questions) == 1
     assert not credentials.exists()
 
 
@@ -108,6 +163,54 @@ def test_stored_password_with_odd_characters(home: Path) -> None:
     for password in ('a"b', "'quoted'", " # = $x ", '"'):
         save_credentials("user", password, path)
         assert load_config(path).password == password
+
+
+@pytest.mark.parametrize("bad", ["a\nOPENPROVIDER_API=https://example.net", "a\u2028b", ""])
+def test_values_that_would_damage_the_file(home: Path, bad: str) -> None:
+    path = home / "credentials"
+    with pytest.raises(InvalidInputError):
+        save_credentials("user", bad, path)
+    with pytest.raises(InvalidInputError):
+        save_credentials(bad, None, path)
+    assert not path.exists()
+
+
+def test_link_to_the_credentials_stays(home: Path) -> None:
+    link, target = home / "link", home / "dotfiles"
+    link.symlink_to(target)
+    save_credentials("user", "secret", link)
+    assert link.is_symlink()
+    assert load_config(target).username == "user"
+
+
+def test_file_that_is_not_text(home: Path) -> None:
+    path = home / "credentials"
+    path.write_bytes(b"\xff\xfe")
+    with pytest.raises(ConfigError, match="cannot read"):
+        load_config(path)
+    with pytest.raises(ConfigError, match="cannot read"):
+        load_config(home)
+
+
+def test_broken_address() -> None:
+    with pytest.raises(ConfigError, match="not a web address"):
+        Config("user", "secret", api_url="https://[::1")
+
+
+def test_password_command_with_more_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENPROVIDER_USERNAME", "user")
+    monkeypatch.setenv("OPENPROVIDER_PASSWORD_COMMAND", r"printf 'secret\nurl: example.com\n'")
+    Client(load_config()).login()
+
+
+def test_failing_password_command_keeps_its_arguments_secret(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENPROVIDER_USERNAME", "user")
+    monkeypatch.setenv("OPENPROVIDER_PASSWORD_COMMAND", "false --token hunter2")
+    with pytest.raises(ConfigError) as e:
+        Client(load_config()).login()
+    assert "hunter2" not in str(e.value)
 
 
 def test_password_command(api: FakeApi, monkeypatch: pytest.MonkeyPatch, home: Path) -> None:

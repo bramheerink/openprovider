@@ -5,16 +5,22 @@ import getpass
 import sys
 from dataclasses import replace
 
+from .. import _validate
 from ..client import Client
-from ..config import CREDENTIALS_FILE, load_config, save_credentials
+from ..config import CREDENTIALS_FILE, Config, load_config, save_credentials
 from ..errors import MissingCredentialsError
 from .stdin import ask, is_yes
 
 
-def connect() -> Client:
+def connect(args: argparse.Namespace) -> Client:
     """A client that asks for what is not stored, when there is someone to ask."""
+    is_new_login = getattr(args, "new", False)
     if not sys.stdin.isatty():
-        return Client()
+        if is_new_login:
+            raise ValueError("--new asks for your credentials, so it needs a terminal")
+        return Client(load_config(ask_password=_nobody_to_ask))
+    if is_new_login:
+        return Client(_ask_credentials())
     try:
         return Client(load_config(ask_password=_ask_password))
     except MissingCredentialsError:
@@ -22,32 +28,38 @@ def connect() -> Client:
 
 
 def cmd_login(client: Client, args: argparse.Namespace) -> None:
-    if args.new:
-        client = _sign_in(client, save=not args.dry_run)
-    else:
-        client.login()
+    client.login()
+    if args.new and not args.dry_run:
+        _store(client.config)  # only now that they proved to be right
     print("ok, token cached in", client.config.cache_dir)
 
 
-def _sign_in(client: Client, *, save: bool) -> Client:
-    """Ask for everything, and store it only after it proved to be right."""
-    if not sys.stdin.isatty():
-        raise ValueError("--new asks for your credentials, so it needs a terminal")
+def _ask_credentials() -> Config:
+    """The username and password as typed, whatever is stored."""
     username = _ask_username()
     password = _ask_password(username)
-    client = Client(replace(client.config, username=username, password=password))
-    client.login()
-    if save:
-        path = CREDENTIALS_FILE.expanduser()
-        keep = is_yes(ask(f"Store the password in {path} too? [y/N] "))
-        save_credentials(username, password if keep else None)
-        print(f"stored {'username and password' if keep else 'username'}", file=sys.stderr)
-    return client
+    return replace(load_config(username=username, ask_password=_ask_password), password=password)
+
+
+def _store(config: Config) -> None:
+    path = CREDENTIALS_FILE.expanduser()
+    keep = is_yes(ask(f"Store the password in {path} too? [y/N] "))
+    password = config.password if keep and isinstance(config.password, str) else None
+    save_credentials(config.username, password)
+    print(f"stored {'username and password' if keep else 'username'}", file=sys.stderr)
 
 
 def _ask_username() -> str:
-    return ask("Openprovider username: ")
+    return _validate.text(ask("Openprovider username: "), "the username")
 
 
 def _ask_password(username: str) -> str:
-    return getpass.getpass(f"Openprovider password for {username}: ")
+    typed = getpass.getpass(f"Openprovider password for {username}: ")
+    return _validate.text(typed, "the password")
+
+
+def _nobody_to_ask(username: str) -> str:
+    raise MissingCredentialsError(
+        f"no password for {username}: run openprovider login in a terminal first, or set "
+        "OPENPROVIDER_PASSWORD or OPENPROVIDER_PASSWORD_COMMAND"
+    )

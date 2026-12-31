@@ -21,7 +21,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     logging.basicConfig(format="%(levelname)s %(message)s")
     args = build_parser().parse_args(argv)
     try:
-        args.function(connect(), args)
+        args.function(connect(args), args)
         sys.stdout.flush()
     except BrokenPipeError:
         # The reader stopped early, as in "openprovider domains | head". Python would fail
@@ -30,6 +30,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.exit(EXIT_BROKEN_PIPE)
     except (OpenproviderError, ValueError) as e:
         print("error:", e, file=sys.stderr)
+        sys.exit(EXIT_ERROR)
+    except EOFError:
+        print("\nerror: no answer, so nothing was done", file=sys.stderr)
         sys.exit(EXIT_ERROR)
     except KeyboardInterrupt:
         sys.exit(EXIT_INTERRUPTED)
