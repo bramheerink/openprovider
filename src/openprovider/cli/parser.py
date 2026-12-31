@@ -139,8 +139,13 @@ def add_find_commands(command: AddCommand) -> None:
     p = command("check", find.cmd_check, "availability and registration price")
     p.add_argument("domains", nargs="+", help="domain names; - reads them from stdin")
     add_timeout(p)
-    p = command("price", find.cmd_price, "live first-year and renewal price of exact names")
-    p.add_argument("domains", nargs="+", help="domain names; - reads them from stdin")
+    p = command("price", find.cmd_price, "first-year and renewal price of a name or an extension")
+    p.add_argument(
+        "domains",
+        nargs="+",
+        help="example.li for that exact name, which can be premium; li or .co.uk for the "
+        "normal price of an extension; - reads them from stdin",
+    )
     p = command("tld", find.cmd_tld, "extension details and prices")
     p.add_argument("tld")
     p = command("requirements", find.cmd_requirements, "extra data an extension asks for")
