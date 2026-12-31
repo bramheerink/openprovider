@@ -72,6 +72,9 @@ class Record:
 def _comparable(record_type: str, value: str) -> str:
     if record_type in TYPES_WITH_HOST:
         return _validate.to_ascii(value)
+    if record_type == "SRV":
+        numbers, _, host = value.rpartition(" ")
+        return f"{numbers} {_validate.to_ascii(host)}"
     if record_type == "AAAA":
         try:
             return str(IPv6Address(value))
@@ -168,8 +171,11 @@ def _checked_value(record_type: str, value: str) -> str:
         else:
             _validate.whole_number(int(match[1]), "weight", 0, _validate.MAX_UINT16)
             _validate.whole_number(int(match[2]), "port", 0, _validate.MAX_UINT16)
-            if match[3] != NO_HOST:
-                _validate.host_name(match[3])
+            host = match[3] if match[3] == NO_HOST else _validate.host_name(match[3])
+            return f"{match[1]} {match[2]} {host}"
+    # Openprovider itself splits a TXT value of more than 255 characters.
+    if value.count('"') % 2:
+        raise InvalidInputError(f"a quote is missing in the record value: {value!r}")
     return _validate.text(value, "record value")
 
 
