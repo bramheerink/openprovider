@@ -60,6 +60,13 @@ also not with `-y`; the same goes for `transfer`, `renew` and `restore`. In your
 `client.apply()` raises `PremiumNameError` for changes made with the `domains` module. The
 `api` module and `openprovider api` and `raw` send what you give them, without this check.
 
+To register what you find, add `--register` and an owner. It asks which names you want, then
+checks and shows the cost of each, and asks again before it pays, unless you pass `-y`:
+
+```sh
+openprovider search s2s --register --owner XX123456-NL --privacy
+```
+
 `openprovider register` shows the live renewal price of that exact name before asking.
 With `--max-renew` it refuses when renewal costs more.
 

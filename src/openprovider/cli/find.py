@@ -9,9 +9,10 @@ from typing import Final
 from .. import additional_data, domains, tlds
 from ..client import Client
 from ..errors import InvalidInputError
-from ..search import Criteria, Progress, search
+from ..search import Criteria, Offer, Progress, search
+from .domain import register, settings
 from .output import show_json, show_object
-from .stdin import words
+from .stdin import ask, is_yes, words
 
 CLEAR_LINE: Final = "\r\x1b[K"
 
@@ -26,7 +27,33 @@ def show_progress(progress: Progress) -> None:
     print(f"{CLEAR_LINE}{counter}", end="", file=sys.stderr, flush=True)
 
 
+def check_register_options(args: argparse.Namespace) -> None:
+    """Before the search, so that it is not for nothing."""
+    if not args.register:
+        if args.owner:
+            raise ValueError("--owner is for registering: add --register")
+        return
+    if not args.owner:
+        raise ValueError("--register needs --owner; openprovider contacts lists the handles")
+    if args.json or not sys.stdin.isatty():
+        raise ValueError("--register asks what to register, so it needs a terminal and no --json")
+    settings(args)
+
+
+def choose(offers: Sequence[Offer]) -> list[Offer]:
+    """The free names you want to register."""
+    if len(offers) == 1:
+        return list(offers) if is_yes(ask(f"Register {offers[0].name}? [y/N] ")) else []
+    by_name = {str(o.name): o for o in offers}
+    answer = ask("Register which? Type the domain names, or Enter for none: ")
+    wanted = dict.fromkeys(answer.lower().split())
+    if wrong := [name for name in wanted if name not in by_name]:
+        raise ValueError(f"not in the list, so nothing was registered: {' '.join(wrong)}")
+    return [by_name[name] for name in wanted]
+
+
 def cmd_search(client: Client, args: argparse.Namespace) -> None:
+    check_register_options(args)
     criteria = Criteria(
         tlds=tuple(t.lstrip(".").lower() for t in args.tld),
         max_tld_length=None if args.tld else args.max_tld_length,
@@ -72,6 +99,10 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
     for name, restrictions in restricted.items():
         print(f"  .{name}: {' '.join(restrictions)}")
     print(f"{len(offers)} free", file=sys.stderr)
+    if args.register and offers:
+        for offer in choose(offers):
+            print(f"\n{offer.name}", file=sys.stderr)
+            register(client, args, str(offer.name), offer.tld.min_years)
 
 
 def cmd_check(client: Client, args: argparse.Namespace) -> None:

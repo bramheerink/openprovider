@@ -26,13 +26,14 @@ def settings(args: argparse.Namespace) -> domains.Settings:
 
 
 def cmd_register(client: Client, args: argparse.Namespace) -> None:
+    register(client, args, args.domain, args.period)
+
+
+def register(client: Client, args: argparse.Namespace, name: str, years: int) -> None:
+    """Check and show the cost, ask, and register."""
     chosen = settings(args)
-    require(
-        preflight.registration(
-            client, args.domain, chosen, years=args.period, max_renew=args.max_renew
-        )
-    )
-    run_change(client, args, domains.create_domain(args.domain, chosen, args.period), None)
+    require(preflight.registration(client, name, chosen, years=years, max_renew=args.max_renew))
+    run_change(client, args, domains.create_domain(name, chosen, years), None)
 
 
 def cmd_transfer(client: Client, args: argparse.Namespace) -> None:
