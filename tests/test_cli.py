@@ -7,6 +7,7 @@ import pytest
 from conftest import FakeApi, tld
 
 from openprovider import Change, cli
+from openprovider.cli.help import WARNINGS
 from openprovider.cli.output import confirm, printable, show_object
 from openprovider.cli.parser import build_parser
 from openprovider.cli.stdin import read_auth_code
@@ -515,6 +516,13 @@ def test_dnssec_must_be_accepted(
     assert api.writes == []
     cli.main(["-y", *arguments, "--accept-dnssec"])
     assert len(api.writes) == 1
+
+
+def test_help_warns_about_costs(capsys: pytest.CaptureFixture[str]) -> None:
+    for command, warning in WARNINGS.items():
+        with pytest.raises(SystemExit):
+            cli.main([command, "--help"])
+        assert warning in capsys.readouterr().out
 
 
 UNSAFE = "a\x1b]0;title\x07\x9b2J\u202eb"

@@ -402,6 +402,7 @@ def set_autorenew(domain: Domain, value: str) -> Change:
 
 
 def set_lock(domain: Domain, locked: bool) -> Change:
+    """Prevent transfers to another registrar, or allow them."""
     return update_domain(domain, {"is_locked": locked})
 
 
@@ -413,7 +414,11 @@ def set_private_whois(domain: Domain, enabled: bool) -> Change:
 def renew_domain(
     domain: Domain, years: int = 1, *, accept_premium_fee: Decimal | None = None
 ) -> Change:
-    """accept_premium_fee is needed for a premium name: the price for all years together."""
+    """Pay for more years. This cannot be undone.
+
+    accept_premium_fee is needed for a premium name: the price for all years together. After
+    a NoAnswerError, look at the expiry date first: renewing twice costs twice.
+    """
     return Change(
         "POST",
         f"domains/{domain.id}/renew",
@@ -463,6 +468,7 @@ def try_again_last_operation(domain: Domain, auth_code: str | None = None) -> Ch
 
 
 def reset_auth_code(domain: Domain) -> Change:
+    """Replace the transfer code; the old one stops working."""
     return Change("POST", f"domains/{domain.id}/authcode/reset", {})
 
 
@@ -542,6 +548,11 @@ class Settings:
 
 
 def create_domain(domain: str, settings: Settings, years: int = 1) -> Change:
+    """Register a domain. This costs money and cannot be undone.
+
+    Applying it raises PremiumNameError for a premium name, unless accept_premium_fee in the
+    settings is exactly its price. After a NoAnswerError the domain may be registered.
+    """
     name = parse_domain(domain)
     _refuse_missing_glue(name, get_objects(settings.extras(), "name_servers"))
     return Change(
@@ -553,7 +564,7 @@ def create_domain(domain: str, settings: Settings, years: int = 1) -> Change:
 
 
 def transfer_domain(domain: str, settings: Settings, auth_code: str) -> Change:
-    """Move a domain from another registrar to this account.
+    """Move a domain from another registrar to this account. This costs money.
 
     Without nameservers in the settings the domain keeps the ones it has.
     """
@@ -569,6 +580,8 @@ def transfer_domain(domain: str, settings: Settings, auth_code: str) -> Change:
 
 def trade_domain(domain: Domain, settings: Settings, auth_code: str | None = None) -> Change:
     """Change the owner of a domain, for extensions where the registry must do that.
+
+    This can cost money; preflight.trade() tells how much.
 
     Contacts that are not in the settings stay as they are, and so does the rest.
     """
@@ -598,6 +611,7 @@ def trade_domain(domain: Domain, settings: Settings, auth_code: str | None = Non
 
 
 def approve_transfer(domain: Domain) -> Change:
+    """Let a domain go to another registrar. This cannot be undone."""
     return api.domains.approve_transfer(domain.id, approve=1)
 
 

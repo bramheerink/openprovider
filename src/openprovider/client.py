@@ -57,7 +57,10 @@ class _RefusedLogin:
 
 @dataclass(frozen=True)
 class Change:
-    """A request that modifies something. Inspect it, then pass it to Client.apply()."""
+    """A request that modifies something. Inspect it, then pass it to Client.apply().
+
+    Making one sends nothing. Applying it never sends it again after a timeout or server error.
+    """
 
     method: str
     path: str
