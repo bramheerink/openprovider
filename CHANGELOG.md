@@ -1,0 +1,40 @@
+# Changelog
+
+While the version starts with 0, a new minor version can break code and scripts. What breaks is
+listed first.
+
+## 0.6.0
+
+- **Breaking:** `ns`, `set` and `nsgroup-set`, and the functions behind them, refuse other
+  nameservers while DNSSEC is on. Pass `--accept-dnssec` or `accept_dnssec=True` to go on.
+- **Breaking:** at least two nameservers are needed, also in a group.
+- **Breaking:** a nameserver inside the domain itself needs an address:
+  `ns1.example.com=192.0.2.1`.
+- Changes of nameservers show which ones go and come.
+- `--help` warns about commands that cost money or cannot be undone.
+
+## 0.5.0
+
+- **Breaking:** secrets in the arguments are refused. `--auth-code` only takes `-`; `api`, `raw`
+  and `set` want them on standard input.
+- `trade` refuses a premium name without its exact price.
+- A list that is shorter than Openprovider reports gives a warning.
+- HTTP 429 is an error, and is not answered with more requests.
+- A missing quote in a DNS record is refused, and hosts in SRV records are normalized.
+
+## 0.4.0
+
+- `search --register` registers what it finds, after asking.
+- Control characters, wrong extensions and impossible prices are refused, and terminal codes in
+  answers are made visible.
+
+## 0.3.0
+
+- **Breaking:** premium names are refused without their exact price: `--accept-premium` or
+  `accept_premium_fee`.
+- `price` also takes an extension.
+
+## 0.2.0
+
+- `search` shows its progress, and checks 15 names per request.
+- `login --help` explains how to log in.

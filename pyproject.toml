@@ -30,7 +30,7 @@ packages = ["src/openprovider"]
 
 # Only ship these: the working directory also holds private notes and backups.
 [tool.hatch.build.targets.sdist]
-only-include = ["src", "tests", "README.md", "LICENSE", "credentials.example"]
+only-include = ["src", "tests", "README.md", "CHANGELOG.md", "docs", "LICENSE", "credentials.example"]
 
 [tool.mypy]
 strict = true

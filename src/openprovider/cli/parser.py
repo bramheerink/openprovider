@@ -11,7 +11,7 @@ from .. import dns
 from ..client import TIMEOUT_SECONDS, Client
 from ..search import MAX_CHECKS
 from . import account, domain, find, login, zone
-from .help import ARGUMENTS, EXAMPLES, FIRST_USE, LOGIN
+from .help import ARGUMENTS, EXAMPLES, FIRST_USE, LOGIN, WARNINGS
 from .stdin import only_stdin
 
 DEFAULT_MAX_TLD_LENGTH: Final = 2
@@ -87,7 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
         sub = commands.add_parser(
             name,
             help=help_text,
-            description=help_text,
+            description="\n\n".join(filter(None, (help_text, WARNINGS.get(name)))),
             epilog=f"Example:\n  {EXAMPLES[name]}",
             formatter_class=argparse.RawDescriptionHelpFormatter,
             allow_abbrev=False,

@@ -199,6 +199,10 @@ def _update(zone: str, *, remove: Sequence[Record] = (), add: Sequence[Record] =
 
 
 def add_records(zone: str, records: Sequence[Record]) -> Change:
+    """Add records and leave the others alone.
+
+    Only these are compared for a CNAME conflict; preflight.new_record() looks at the zone too.
+    """
     if not records:
         raise InvalidInputError("no records to add")
     _refuse_cname_beside_others(records)
@@ -251,6 +255,7 @@ def difference(old: Sequence[Record], new: Sequence[Record]) -> tuple[list[Recor
 
 
 def create_zone(zone: str, template: str | None = None) -> Change:
+    """Create a zone, with the records of a template if you name one."""
     body: JsonObject = {"domain": parse_domain(zone).as_json(), "type": "master"}
     if template is not None:
         body["template_name"] = _validate.text(template, "template name")
@@ -258,7 +263,7 @@ def create_zone(zone: str, template: str | None = None) -> Change:
 
 
 def delete_zone(zone: str) -> Change:
-    """Remove a zone with all its records."""
+    """Remove a zone with all its records. This cannot be undone."""
     return api.dns.delete_zone(zone_name(zone))
 
 
@@ -268,6 +273,7 @@ def list_groups(client: Client) -> list[JsonObject]:
 
 
 def create_group(name: str, nameservers: Sequence[str]) -> Change:
+    """Name a set of nameservers, to use for many domains."""
     _validate.text(name, "group name")
     return api.dns.create_group(ns_group=name, name_servers=_name_servers(nameservers))
 
@@ -298,6 +304,7 @@ def signed_domains(client: Client, group: str) -> list[str]:
 
 
 def delete_group(name: str) -> Change:
+    """Remove a nameserver group."""
     return api.dns.delete_group(_validate.text(name, "group name"))
 
 

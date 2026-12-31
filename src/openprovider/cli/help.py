@@ -74,6 +74,23 @@ EXAMPLES: Final = {
     "raw": "openprovider raw GET domains -p limit=5",
 }
 
+# Shown above the options of commands that you cannot simply take back.
+WARNINGS: Final = {
+    "register": "This costs money and cannot be undone.",
+    "transfer": "This costs money.",
+    "transfer-approve": "The domain leaves this account. This cannot be undone.",
+    "trade": "This can cost money.",
+    "renew": "This costs money and cannot be undone.",
+    "restore": "This costs money, often far more than a renewal.",
+    "retry": "This can cost money.",
+    "delete": "You can restore it for a while, for a price; with --skip-quarantine never.",
+    "ns": "Wrong nameservers make the domain unreachable.",
+    "nsgroup-set": "This changes every domain that uses the group.",
+    "zone-rm": "This cannot be undone.",
+    "api": "Operations that change something can cost money, and are sent without price check.",
+    "raw": "Requests that change something can cost money, and are sent without price check.",
+}
+
 # By argument name, for arguments that mean the same in every command.
 ARGUMENTS: Final = {
     "domain": "full domain name, as in example.com",
@@ -83,7 +100,7 @@ ARGUMENTS: Final = {
     "operation": "what you want to do with the domain (default: %(default)s)",
     "autorenew": "renew automatically; default follows the account",
     "nameservers": "host names, as in ns1.example.net",
-    "fields": "field of UpdateDomain; true, numbers and JSON are recognised",
+    "fields": "field of UpdateDomain; true, numbers and JSON are recognized",
     "reset": "replace the code by a new one",
     "type": "record type, as in A, AAAA, CNAME, MX or TXT",
     "ttl": "seconds that others may remember the record (default: %(default)s)",
