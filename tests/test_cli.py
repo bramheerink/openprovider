@@ -510,6 +510,7 @@ def test_dnssec_must_be_accepted(
         cli.main(["-y", *arguments])
     error = capsys.readouterr().err
     assert "DNSSEC" in error
+    assert arguments[0] == "nsgroup-set" or "accept that with --accept-dnssec" in error
     assert "example.com" in error
     assert api.writes == []
     cli.main(["-y", *arguments, "--accept-dnssec"])

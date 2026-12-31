@@ -346,7 +346,7 @@ def _refuse_broken_dnssec(domain: Domain, fields: JsonObject) -> None:
     if is_other and domain.is_dnssec_enabled and "dnssec_keys" not in fields:
         raise DnssecError(
             f"DNSSEC is on for {domain.name}, so other nameservers can make it unreachable. "
-            "Nothing sent; turn DNSSEC off first, or accept that (accept_dnssec, --accept-dnssec)"
+            "Nothing sent; turn DNSSEC off first, or accept that"
         )
 
 

@@ -2,12 +2,14 @@
 
 import argparse
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from typing import Final
 
 from .. import api, domains, operations, preflight
 from .._json import JsonObject, get_objects, get_str
 from ..client import Client
+from ..errors import DnssecError
 from .output import (
     NO_COST,
     UNKNOWN_COST,
@@ -94,10 +96,22 @@ def cmd_domain(client: Client, args: argparse.Namespace) -> None:
     show_object(domains.get_domain_details(client, args.domain), as_json=args.json)
 
 
+@contextmanager
+def dnssec_option() -> Iterator[None]:
+    """Name the option that the library knows nothing about."""
+    try:
+        yield
+    except DnssecError as e:
+        raise ValueError(f"{e} with --accept-dnssec") from e
+
+
 def cmd_ns(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
     if args.nameservers:
-        change = domains.set_nameservers(domain, args.nameservers, accept_dnssec=args.accept_dnssec)
+        with dnssec_option():
+            change = domains.set_nameservers(
+                domain, args.nameservers, accept_dnssec=args.accept_dnssec
+            )
         show_other_nameservers(client, domain, change.body or {})
         return run_change(client, args, change, NO_COST)
     nameservers = get_objects(domain.raw, "name_servers")
@@ -140,7 +154,8 @@ def cmd_set(client: Client, args: argparse.Namespace) -> None:
     }
     refuse_secrets(values, "use openprovider api domains.update_domain -")
     domain = domains.get_domain(client, args.domain)
-    change = domains.update_domain(domain, values, accept_dnssec=args.accept_dnssec)
+    with dnssec_option():
+        change = domains.update_domain(domain, values, accept_dnssec=args.accept_dnssec)
     show_other_nameservers(client, domain, values)
     run_change(client, args, change, UNKNOWN_COST)
 
