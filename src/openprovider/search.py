@@ -1,0 +1,115 @@
+"""Find free domains that are short and stay cheap after the first year."""
+
+import string
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from itertools import product
+from typing import Final
+
+from .client import Client
+from .domains import DomainName, check
+from .money import Price
+from .tlds import Tld, list_tlds
+
+MAX_CHECKS: Final = 1000
+WILDCARDS: Final = {
+    "?": string.ascii_lowercase,
+    "#": string.digits,
+    "*": string.ascii_lowercase + string.digits,
+}
+
+
+class TooManyChecksError(ValueError):
+    """The search would check more domains than allowed."""
+
+
+@dataclass(frozen=True)
+class Criteria:
+    """Which extensions qualify. Prices are yearly, excluding VAT."""
+
+    tlds: tuple[str, ...] = ()
+    """Only these extensions; empty means all."""
+    max_tld_length: int | None = None
+    max_renew: Decimal | None = None
+    max_first_year: Decimal | None = None
+    include_premium: bool = False
+
+
+@dataclass(frozen=True)
+class Offer:
+    """A free domain. Prices are yearly; the first payment covers tld.min_years."""
+
+    name: DomainName
+    first_year: Price
+    renew: Price | None
+    """None when unknown, as for premium names: their renewal price can differ."""
+    tld: Tld
+    is_premium: bool
+
+
+def expand(pattern: str) -> list[str]:
+    """Names matching pattern: ? is a letter, # a digit, * either."""
+    choices = [WILDCARDS.get(c, c) for c in pattern.lower()]
+    count = 1
+    for c in choices:
+        count *= len(c)
+    if count > MAX_CHECKS:
+        raise TooManyChecksError(f"{pattern!r} matches {count} names, at most {MAX_CHECKS} allowed")
+    return ["".join(p) for p in product(*choices)]
+
+
+def select_tlds(tlds: Iterable[Tld], criteria: Criteria) -> list[Tld]:
+    """Extensions that meet the criteria, cheapest renewal first."""
+
+    def fits(tld: Tld) -> bool:
+        if criteria.max_tld_length is not None and len(tld.name) > criteria.max_tld_length:
+            return False
+        return _within(tld.yearly_renewal, criteria.max_renew)
+
+    return sorted(filter(fits, tlds), key=lambda t: (_sort_amount(t.yearly_renewal), t.name))
+
+
+def search(
+    client: Client,
+    patterns: Sequence[str],
+    criteria: Criteria,
+    max_checks: int = MAX_CHECKS,
+    *,
+    refresh: bool = False,
+) -> list[Offer]:
+    """Free domains that meet the criteria, cheapest renewal first.
+
+    Extensions are filtered on price before any availability check. Renewal prices can
+    be a day old unless refresh is set; availability and first-year prices are live.
+    """
+    names = list(dict.fromkeys(n for p in patterns for n in expand(p)))
+    tlds = {
+        t.name: t for t in select_tlds(list_tlds(client, criteria.tlds, refresh=refresh), criteria)
+    }
+    count = len(names) * len(tlds)
+    if count > max_checks:
+        raise TooManyChecksError(
+            f"{len(names)} names x {len(tlds)} extensions = {count} checks, "
+            f"at most {max_checks} allowed; narrow the search"
+        )
+    offers = []
+    for a in check(client, (DomainName(n, t) for t in tlds for n in names)):
+        if not a.is_free or a.price is None or (a.is_premium and not criteria.include_premium):
+            continue
+        tld = tlds[a.name.extension]
+        first_year = a.price.per_year(tld.min_years)
+        if not _within(first_year, criteria.max_first_year):
+            continue
+        renew = None if a.is_premium else tld.yearly_renewal
+        offers.append(Offer(a.name, first_year, renew, tld, a.is_premium))
+    return sorted(offers, key=lambda o: (_sort_amount(o.renew), o.first_year.amount, str(o.name)))
+
+
+def _within(price: Price | None, limit: Decimal | None) -> bool:
+    """An unknown price never satisfies a limit."""
+    return limit is None or (price is not None and price.amount <= limit)
+
+
+def _sort_amount(price: Price | None) -> Decimal:
+    return Decimal("Infinity") if price is None else price.amount

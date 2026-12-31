@@ -1,0 +1,89 @@
+import json
+
+import pytest
+from conftest import FakeApi, tld
+
+from openprovider import cli
+
+
+@pytest.fixture(autouse=True)
+def environment(api: FakeApi, tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("OP_USERNAME", "user")
+    monkeypatch.setenv("OP_PASSWORD", "secret")
+    monkeypatch.setenv("OP_API", api.url)
+    api.records = [
+        {"type": "TXT", "name": "example.com", "value": '"hello"', "ttl": 900, "prio": 0},
+        {"type": "MX", "name": "example.com", "value": "mx1.test", "ttl": 900, "prio": 10},
+        {"type": "MX", "name": "example.com", "value": "mx2.test", "ttl": 900, "prio": 20},
+    ]
+
+
+def test_search_output(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+    api.tlds = [tld("aa", 0.99, 30), tld("bb", 9, 8)]
+    cli.main(["search", "s2s"])
+    assert capsys.readouterr().out.splitlines()[1].split() == [
+        "s2s.bb", "8.00", "EUR", "9.00", "EUR",
+    ]  # fmt: skip
+    cli.main(["--json", "search", "s2s", "--max-renew", "30,50"])
+    assert [r["domain"] for r in json.loads(capsys.readouterr().out)] == ["s2s.bb", "s2s.aa"]
+
+
+def test_remove_record_without_ttl(api: FakeApi) -> None:
+    cli.main(["-y", "dns-rm", "example.com", "TXT", "@", "hello"])
+    records = {"remove": [{"type": "TXT", "value": '"hello"', "name": ""}]}
+    assert api.writes == [
+        ("PUT", "/dns/zones/example.com", {"name": "example.com", "records": records})
+    ]
+
+
+def test_replace_records(api: FakeApi) -> None:
+    cli.main(["-y", "dns-set", "example.com", "MX", "example.com", "new.test", "--prio", "5"])
+    [(_, _, body)] = api.writes
+    assert isinstance(body, dict)
+    assert [r["value"] for r in body["records"]["remove"]] == ["mx1.test", "mx2.test"]
+    assert body["records"]["add"] == [
+        {"type": "MX", "name": "", "value": "new.test", "ttl": 3600, "prio": 5}
+    ]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["dns-rm", "example.com", "MX", "@"],  # ambiguous, even with -y
+        ["dns-rm", "example.com", "A", "@"],  # nothing to remove
+        ["check", "nodot"],
+    ],
+)
+def test_refusals(api: FakeApi, arguments: list[str]) -> None:
+    with pytest.raises(SystemExit) as e:
+        cli.main(["-y", *arguments])
+    assert e.value.code == cli.EXIT_ERROR
+    assert api.writes == []
+
+
+def test_nothing_is_sent_without_consent(api: FakeApi, monkeypatch: pytest.MonkeyPatch) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    register = ["register", "s2s.aa", "--owner", "XX1"]
+    cli.main(["-n", *register])
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    with pytest.raises(SystemExit):
+        cli.main(register)
+    assert api.writes == []
+
+
+def test_register_checks_renewal_price(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+    api.tlds = [tld("aa", 0.99, 30)]
+    register = ["-y", "register", "s2s.aa", "--owner", "XX1", "--max-renew"]
+    with pytest.raises(SystemExit):
+        cli.main([*register, "10"])
+    assert api.writes == []
+    assert "renewal 30.00 EUR a year, first year 0.99 EUR" in capsys.readouterr().err
+    cli.main([*register, "30"])
+    assert [(m, p) for m, p, _ in api.writes] == [("POST", "/domains")]
+
+
+def test_check_output(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    cli.main(["check", "s2s.aa"])
+    assert capsys.readouterr().out.split() == ["s2s.aa", "free", "5.00", "EUR"]

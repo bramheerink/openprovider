@@ -1,0 +1,79 @@
+from decimal import Decimal
+
+import pytest
+from conftest import FakeApi, tld
+
+from openprovider import Client
+from openprovider.domains import check, parse_domain
+from openprovider.search import Criteria, TooManyChecksError, expand, search
+from openprovider.tlds import list_tlds
+
+
+def names(client: Client, patterns: list[str], criteria: Criteria) -> list[str]:
+    return [str(o.name) for o in search(client, patterns, criteria)]
+
+
+def test_expand() -> None:
+    assert expand("s2s") == ["s2s"]
+    assert expand("a#") == [f"a{i}" for i in range(10)]
+    assert len(expand("?")) == 26
+    assert len(expand("*")) == 36
+    with pytest.raises(TooManyChecksError):
+        expand("********************")
+
+
+def test_first_year_bait_is_dropped(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 0.99, 30), tld("bb", 9, 8), tld("cc", 7, 6), tld("dd", 5, None)]
+    assert names(client, ["s2s"], Criteria(max_renew=Decimal(15))) == ["s2s.cc", "s2s.bb"]
+
+
+def test_other_criteria(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 5, 5), tld("bb", 50, 5), tld("long", 1, 1), tld("cc", 5, 5)]
+    api.taken = {"s2s.cc"}
+    criteria = Criteria(max_tld_length=2, max_first_year=Decimal(10))
+    assert names(client, ["s2s"], criteria) == ["s2s.aa"]
+    assert names(client, ["s2s"], Criteria(tlds=("long",))) == ["s2s.long"]
+
+
+def test_premium_names(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    api.premium = {"ab.aa"}
+    assert names(client, ["ab"], Criteria()) == []
+    [offer] = search(client, ["ab"], Criteria(include_premium=True))
+    assert offer.renew is None
+
+
+def test_search_is_bounded(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 5, 5), tld("bb", 5, 5)]
+    with pytest.raises(TooManyChecksError):
+        search(client, ["s#s"], Criteria(), max_checks=19)
+
+
+def test_check_splits_batches_and_keeps_order(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    wanted = [parse_domain(f"n{i}.aa") for i in range(40)]
+    assert [a.name for a in check(client, wanted)] == wanted
+
+
+def test_price_list_is_cached_until_refresh(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 5, 5), tld("bb", 5, 5)]
+    list_tlds(client)
+    api.tlds = [tld("cc", 5, 5)]
+    assert [t.name for t in list_tlds(client)] == ["aa", "bb"]
+    assert [t.name for t in list_tlds(client, ["bb"])] == ["bb"]
+    assert [t.name for t in list_tlds(client, refresh=True)] == ["cc"]
+
+
+def test_named_extensions_do_not_fill_the_cache(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 5, 5), tld("bb", 5, 5)]
+    assert [t.name for t in list_tlds(client, ["bb"])] == ["bb"]
+    assert len(list_tlds(client)) == 2
+
+
+def test_multi_year_prices_are_compared_per_year(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 30, 20, min_years=2), tld("bb", 12, 12)]
+    offers = search(client, ["s2s"], Criteria(max_renew=Decimal(15)))
+    assert [(o.name.extension, str(o.renew), str(o.first_year)) for o in offers] == [
+        ("aa", "10.00 EUR", "15.00 EUR"),
+        ("bb", "12.00 EUR", "12.00 EUR"),
+    ]

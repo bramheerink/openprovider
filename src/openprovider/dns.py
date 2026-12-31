@@ -1,0 +1,109 @@
+"""DNS zones and records."""
+
+from collections.abc import Sequence
+from typing import Final
+
+from ._json import JsonObject, get_str
+from .client import Change, Client
+from .domains import parse_domain
+from .errors import NotFoundError
+
+DEFAULT_TTL: Final = 3600
+APEX: Final = "@"
+TYPES_WITH_PRIORITY: Final = ("MX", "SRV")
+
+
+def zone_name(zone: str) -> str:
+    return zone.lower().rstrip(".")
+
+
+def relative_name(name: str, zone: str) -> str:
+    """Name relative to the zone: "www.example.com" is "www", the apex is ""."""
+    name = name.rstrip(".").lower()
+    if name in (APEX, "", zone):
+        return ""
+    return name.removesuffix(f".{zone}")
+
+
+def list_zones(client: Client) -> list[JsonObject]:
+    return client.list_all("dns/zones")
+
+
+def list_records(client: Client, zone: str) -> list[JsonObject]:
+    return client.list_all(f"dns/zones/{zone_name(zone)}/records")
+
+
+def find_records(
+    client: Client, zone: str, record_type: str, name: str, value: str | None = None
+) -> list[JsonObject]:
+    zone = zone_name(zone)
+
+    def matches(record: JsonObject) -> bool:
+        return (
+            get_str(record, "type").upper() == record_type.upper()
+            and relative_name(get_str(record, "name"), zone) == relative_name(name, zone)
+            # The API stores TXT values wrapped in double quotes.
+            and (value is None or get_str(record, "value").strip('"') == value.strip('"'))
+        )
+
+    return [r for r in list_records(client, zone) if matches(r)]
+
+
+def make_record(
+    zone: str,
+    record_type: str,
+    name: str,
+    value: str,
+    ttl: int = DEFAULT_TTL,
+    priority: int | None = None,
+) -> JsonObject:
+    record: JsonObject = {
+        "type": record_type.upper(),
+        "name": relative_name(name, zone_name(zone)),
+        "value": value,
+        "ttl": ttl,
+    }
+    if priority is not None:
+        record["prio"] = priority
+    return record
+
+
+def removal(record: JsonObject, zone: str) -> JsonObject:
+    """A listed record in the form the API accepts for removal.
+
+    With "ttl" the API reports success but removes nothing, and it rejects full names.
+    """
+    result = {k: record[k] for k in ("type", "value", "prio") if record.get(k) is not None}
+    result["name"] = relative_name(get_str(record, "name"), zone_name(zone))
+    if result.get("prio") == 0 and result.get("type") not in TYPES_WITH_PRIORITY:
+        del result["prio"]
+    return result
+
+
+def _update(zone: str, records: JsonObject) -> Change:
+    zone = zone_name(zone)
+    return Change("PUT", f"dns/zones/{zone}", {"name": zone, "records": records})
+
+
+def add_records(zone: str, records: Sequence[JsonObject]) -> Change:
+    return _update(zone, {"add": list(records)})
+
+
+def remove_records(zone: str, records: Sequence[JsonObject]) -> Change:
+    """Remove records as returned by find_records()."""
+    if not records:
+        raise NotFoundError("no matching record")
+    return _update(zone, {"remove": [removal(r, zone) for r in records]})
+
+
+def replace_records(zone: str, old: Sequence[JsonObject], new: Sequence[JsonObject]) -> Change:
+    if not old:
+        return add_records(zone, new)
+    return _update(zone, {"remove": [removal(r, zone) for r in old], "add": list(new)})
+
+
+def create_zone(zone: str, template: str | None = None) -> Change:
+    body: JsonObject = {"domain": parse_domain(zone).as_json(), "type": "master"}
+    if template:
+        body["template_name"] = template
+    return Change("POST", "dns/zones", body)

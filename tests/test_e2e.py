@@ -1,0 +1,238 @@
+"""Every op command, from arguments through the library to HTTP and back.
+
+Add a command or a public library function without a case here and the last tests fail.
+"""
+
+import argparse
+import inspect
+import json
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from types import FrameType, ModuleType
+from typing import NamedTuple
+
+import pytest
+from conftest import FakeApi, tld
+
+from openprovider import cli, dns, domains, search, tlds
+
+ZONE = "/dns/zones/example.com"
+DOMAIN = "/domains/7"
+
+
+class Read(NamedTuple):
+    arguments: str
+    output: str
+    """Must appear in what the command prints."""
+
+
+class Write(NamedTuple):
+    arguments: str
+    method: str
+    path: str
+    body: object
+
+
+def zone_update(**records: object) -> dict[str, object]:
+    return {"name": "example.com", "records": records}
+
+
+NEW_A = {"type": "A", "name": "www", "value": "192.0.2.9", "ttl": 3600}
+OLD_A = {"type": "A", "name": "www", "value": "192.0.2.1"}
+OWNER = {f"{role}_handle": "XX1" for role in ("owner", "admin", "tech", "billing")}
+
+READS = [
+    Read("search s2s", "s2s.aa"),
+    Read("check s2s.aa", "free"),
+    Read("price s2s.aa", "renewal 5.00 EUR"),
+    Read("tld aa", '"name": "aa"'),
+    Read("domains", "example.com"),
+    Read("domain example.com", '"comments": "details"'),
+    Read("ns example.com", "ns1.example.net 192.0.2.53"),
+    Read("authcode example.com", "s3cret"),
+    Read("zones", "example.com"),
+    Read("dns example.com", "192.0.2.1"),
+    Read("nsgroups", "my-group"),
+    Read("contacts", "Example BV"),
+    Read("contact XX1", '"handle": "XX1"'),
+    Read("reseller", '"balance": 12.5'),
+    Read("login", "ok"),
+    Read("raw GET customers/XX1", '"handle": "XX1"'),
+]
+
+WRITES = [
+    Write(
+        "register s2s.aa --owner XX1 --ns ns1.example.net",
+        "POST",
+        "/domains",
+        {
+            "domain": {"name": "s2s", "extension": "aa"},
+            "period": 1,
+            **OWNER,
+            "autorenew": "default",
+            "name_servers": [{"name": "ns1.example.net", "seq_nr": 0}],
+        },
+    ),
+    Write(
+        "ns example.com ns2.example.net",
+        "PUT",
+        DOMAIN,
+        {"name_servers": [{"name": "ns2.example.net", "seq_nr": 0}]},
+    ),
+    Write(
+        "set example.com comments=hi is_locked=true",
+        "PUT",
+        DOMAIN,
+        {"comments": "hi", "is_locked": True},
+    ),
+    Write("autorenew example.com on", "PUT", DOMAIN, {"autorenew": "on"}),
+    Write("lock example.com off", "PUT", DOMAIN, {"is_locked": False}),
+    Write("renew example.com --period 2", "POST", f"{DOMAIN}/renew", {"period": 2}),
+    Write("authcode example.com --reset", "POST", f"{DOMAIN}/authcode/reset", {}),
+    Write("dns-add example.com A www 192.0.2.9", "PUT", ZONE, zone_update(add=[NEW_A])),
+    Write(
+        "dns-set example.com A www 192.0.2.9",
+        "PUT",
+        ZONE,
+        zone_update(remove=[OLD_A], add=[NEW_A]),
+    ),
+    Write("dns-rm example.com A www", "PUT", ZONE, zone_update(remove=[OLD_A])),
+    Write(
+        "zone-create example.org --template mail",
+        "POST",
+        "/dns/zones",
+        {
+            "domain": {"name": "example", "extension": "org"},
+            "type": "master",
+            "template_name": "mail",
+        },
+    ),
+    Write('raw PUT domains/7 -d {"comments":"x"}', "PUT", DOMAIN, {"comments": "x"}),
+]
+
+CASES = [*[r.arguments for r in READS], *[w.arguments for w in WRITES]]
+
+LIVE = [
+    "check example.com",
+    "price example.com",
+    "tld com",
+    "--json domains",
+    "--json zones",
+    "--json contacts",
+    "nsgroups",
+    "reseller",
+    "raw GET domains -p limit=1",
+]
+
+
+@pytest.fixture
+def account(api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeApi:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("OP_USERNAME", "user")
+    monkeypatch.setenv("OP_PASSWORD", "secret")
+    monkeypatch.setenv("OP_API", api.url)
+    domain: dict[str, object] = {
+        "id": 7,
+        "domain": {"name": "example", "extension": "com"},
+        "name_servers": [{"name": "ns1.example.net", "ip": "192.0.2.53"}],
+    }
+    customer: dict[str, object] = {"handle": "XX1", "company_name": "Example BV"}
+    api.tlds = [tld("aa", 5, 5)]
+    api.records = [{"type": "A", "name": "www.example.com", "value": "192.0.2.1", "ttl": 900}]
+    api.lists = {
+        "/domains": [domain],
+        "/customers": [customer],
+        "/dns/zones": [{"name": "example.com", "type": "master"}],
+        "/dns/nameservers/groups": [{"ns_group": "my-group"}],
+    }
+    api.objects = {
+        "/tlds/aa": api.tlds[0],
+        DOMAIN: {**domain, "comments": "details"},
+        f"{DOMAIN}/authcode": {"auth_code": "s3cret"},
+        "/customers/XX1": customer,
+        "/resellers": {"balance": 12.5},
+    }
+    return api
+
+
+def run_op(*arguments: str) -> str:
+    """Run op as its own process, without a terminal, and return standard output."""
+    command = [sys.executable, "-m", "openprovider", *arguments]
+    return subprocess.run(
+        command, check=True, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60
+    ).stdout
+
+
+@pytest.mark.parametrize("case", READS, ids=[c.arguments for c in READS])
+def test_read(account: FakeApi, case: Read) -> None:
+    assert case.output in run_op(*case.arguments.split())
+    assert account.writes == []
+
+
+@pytest.mark.parametrize("case", WRITES, ids=[c.arguments for c in WRITES])
+def test_write(account: FakeApi, case: Write) -> None:
+    run_op(*case.arguments.split(), "-n")
+    assert account.writes == []
+    assert json.loads(run_op(*case.arguments.split(), "-y")) == {"success": True}
+    assert account.writes == [(case.method, case.path, case.body)]
+
+
+@pytest.mark.parametrize("case", READS, ids=[c.arguments for c in READS])
+def test_json_output(account: FakeApi, case: Read) -> None:
+    if case.arguments == "login":
+        pytest.skip("prints only a message")
+    json.loads(run_op(*case.arguments.split(), "--json"))
+    json.loads(run_op("--json", *case.arguments.split()))
+
+
+def test_failure_has_exit_status(account: FakeApi) -> None:
+    with pytest.raises(subprocess.CalledProcessError) as e:
+        run_op("domain", "missing.com", "--json")
+    assert (e.value.returncode, e.value.stdout) == (cli.EXIT_ERROR, "")
+    assert "domain not found" in e.value.stderr
+
+
+def test_every_command_has_a_case() -> None:
+    [commands] = [
+        a for a in cli.build_parser()._actions if isinstance(a, argparse._SubParsersAction)
+    ]
+    tested = {arguments.split()[0] for arguments in CASES}
+    assert set(commands.choices) == tested
+
+
+def test_commands_use_every_public_library_function(account: FakeApi) -> None:
+    called: set[object] = set()
+
+    def record(frame: FrameType, event: str, argument: object) -> None:
+        if event == "call":
+            called.add(frame.f_code)
+
+    sys.setprofile(record)
+    try:
+        for arguments in CASES:
+            cli.main(["-y", *arguments.split()])
+    finally:
+        sys.setprofile(None)
+    unused = [
+        f"{module.__name__}.{name}"
+        for module in (dns, domains, search, tlds)
+        for name, function in public_functions(module)
+        if function.__code__ not in called
+    ]
+    assert unused == []
+
+
+def public_functions(module: ModuleType) -> list[tuple[str, Callable[..., object]]]:
+    return [
+        (name, function)
+        for name, function in inspect.getmembers(module, inspect.isfunction)
+        if function.__module__ == module.__name__ and not name.startswith("_")
+    ]
+
+
+@pytest.mark.live
+@pytest.mark.parametrize("arguments", LIVE)
+def test_live(arguments: str) -> None:
+    assert run_op(*arguments.split()).strip()

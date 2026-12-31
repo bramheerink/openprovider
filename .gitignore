@@ -1,0 +1,14 @@
+__pycache__/
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+dist/
+credentials
+
+# Private: account handles, addresses and exports
+/STATUS.md
+/backup/
+
+# Openprovider's own specification: download it, see README
+/openprovider-swagger.json

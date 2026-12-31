@@ -1,0 +1,35 @@
+"""Exceptions raised by this library. All derive from OpenproviderError."""
+
+
+class OpenproviderError(Exception):
+    """Base class for every error this library raises."""
+
+
+class ConfigError(OpenproviderError):
+    """Credentials are missing."""
+
+
+class TransportError(OpenproviderError):
+    """The API could not be reached."""
+
+
+class UnexpectedResponseError(OpenproviderError):
+    """The API answered with something that does not match its specification."""
+
+
+class NotFoundError(OpenproviderError):
+    """The requested object does not exist in this account."""
+
+
+class ApiError(OpenproviderError):
+    """The API refused the request."""
+
+    def __init__(self, status: int, code: int, message: str) -> None:
+        super().__init__(f"HTTP {status}, code {code}: {message}")
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+class AuthenticationError(ApiError):
+    """The login was refused."""

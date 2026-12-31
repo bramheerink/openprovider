@@ -1,0 +1,65 @@
+"""Extensions Openprovider sells, with their prices."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Final
+
+from ._json import JsonObject, as_object, get_int, get_object, get_str, get_strings
+from .client import Client
+from .money import Price, parse_price
+
+TLD_CACHE: Final = "tlds.json"
+TLD_MAX_AGE_SECONDS: Final = 24 * 3600
+
+
+@dataclass(frozen=True)
+class Tld:
+    """An extension. Prices are for min_years, the shortest period sold."""
+
+    name: str
+    member_price: Price | None
+    """Registration price with an Openprovider membership."""
+    list_price: Price | None
+    """Registration price without a membership."""
+    renew_price: Price | None
+    """Renewal price with an Openprovider membership."""
+    min_years: int
+    restrictions: tuple[str, ...]
+
+    @property
+    def yearly_renewal(self) -> Price | None:
+        return self.renew_price and self.renew_price.per_year(self.min_years)
+
+
+def _parse(raw: JsonObject) -> Tld:
+    prices = get_object(raw, "prices")
+    return Tld(
+        name=get_str(raw, "name"),
+        member_price=parse_price(get_object(prices, "reseller_price")),
+        list_price=parse_price(get_object(prices, "create_price")),
+        renew_price=parse_price(get_object(prices, "renew_price")),
+        min_years=get_int(raw, "min_period", 1),
+        restrictions=get_strings(raw, "restrictions"),
+    )
+
+
+def list_tlds(client: Client, names: Sequence[str] = (), *, refresh: bool = False) -> list[Tld]:
+    """All active extensions, or only those named.
+
+    Fetching all of them takes the API about 20 seconds, so the list is cached for a
+    day. refresh=True fetches it again.
+    """
+    params: JsonObject = {"with_price": True, "with_restrictions": True, "status": "ACT"}
+    cached = None if refresh else client.read_cache(TLD_CACHE, TLD_MAX_AGE_SECONDS)
+    if isinstance(cached, list):
+        tlds = [_parse(as_object(r)) for r in cached]
+        return [t for t in tlds if not names or t.name in names]
+    if names:
+        return [_parse(r) for r in client.list_all("tlds", {**params, "extensions": list(names)})]
+    rows = client.list_all("tlds", params)
+    client.write_cache(TLD_CACHE, rows)
+    return [_parse(r) for r in rows]
+
+
+def get_details(client: Client, name: str) -> JsonObject:
+    return client.get(f"tlds/{name.lstrip('.')}", {"with_price": True, "with_restrictions": True})

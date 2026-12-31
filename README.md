@@ -1,0 +1,153 @@
+# openprovider
+
+Python library and command line tool (`op`) for the
+[Openprovider](https://www.openprovider.com) REST API: search and register
+domains, and manage nameservers, DNS and contacts. No dependencies, Python 3.11+.
+
+This is not an official Openprovider project.
+
+## Install
+
+```sh
+uv tool install .        # from a checkout; or: pipx install .
+```
+
+This installs `op`, and the same command as `openprovider` in case `op` is
+already taken (1Password's CLI has that name too). `./op` runs the checkout
+without installing.
+
+## Credentials
+
+1. In the Openprovider control panel, enable API access and whitelist the IP you
+   call from (or allow all).
+2. Store your credentials:
+
+   ```sh
+   mkdir -p ~/.config/openprovider
+   cp credentials.example ~/.config/openprovider/credentials
+   chmod 600 ~/.config/openprovider/credentials
+   $EDITOR ~/.config/openprovider/credentials
+   ```
+
+The environment variables `OP_USERNAME`, `OP_PASSWORD`, `OP_IP` and `OP_API`
+override the file. The login token and price list are cached in
+`~/.cache/openprovider`.
+
+## Find a short, cheap domain
+
+```sh
+op search s2s                          # two-letter extensions, renewal up to 15 a year
+op search 's?s' --tld li nl            # ? is a letter, # a digit, * either
+op search s2s go2 --max-renew 10 --max-first-year 10
+op search s2s --max-tld-length 3       # also .com, .net, .org, ...
+op search s2s --json
+```
+
+Results are filtered and sorted on the **renewal** price, so a 0.99 first year
+that renews at 30 does not show up. Extensions are filtered on price before
+availability is checked. Premium names are left out unless you pass
+`--premium`; their renewal price is shown as unknown, `op price` looks it up.
+
+`op register` fetches the live renewal price of that exact name and shows it
+before asking. With `--max-renew` it refuses when renewal costs more.
+
+Prices are in your account's currency, exclude VAT, and are the ones for
+accounts **with an Openprovider membership**. Without one you pay more:
+`op tld li` shows both, as `reseller_price` (member) and `create_price`.
+
+The price list takes the API about 20 seconds and is then cached for a day;
+`--refresh` fetches it again. Availability and first-year prices are always live.
+
+## Other commands
+
+`op --help` lists everything, `op <command> --help` explains one.
+
+```sh
+op check example.nl example.eu           # availability + registration price
+op price example.eu                      # live renewal and first-year price
+op register example.eu --owner XX123456-NL --max-renew 10 --ns ns1.example.net
+
+op domains                               # all domains: status, expiry, autorenew, NS
+op domain example.com                    # everything about one domain
+op ns example.com ns1.example.net ns2.example.net
+op autorenew example.com on
+op set example.com owner_handle=XX123456-NL is_private_whois_enabled=true
+
+op dns example.com                       # records (@ is the zone itself)
+op dns-add example.com MX @ mx.example.net --prio 10
+op dns-set example.com A @ 192.0.2.1     # replace all A records at @
+op dns-rm  example.com TXT _old "value"  # --all removes every match
+
+op raw GET domains -p limit=5            # anything else in the API
+```
+
+Every command that changes something prints the request and asks
+`Apply? [y/N]`. `-n` only shows it, `-y` skips the question.
+
+### In scripts
+
+`--json` gives JSON on standard output; messages go to standard error, and any
+failure exits with a non-zero status.
+
+```sh
+op domains --json > domains.json                     # everything about all domains
+op domains --json | jq -r '.[] | select(.autorenew != "on") | .domain | "\(.name).\(.extension)"'
+op autorenew example.com off -y
+```
+
+## Library
+
+```python
+from decimal import Decimal
+from openprovider import Client, dns, domains, search
+
+client = Client()  # credentials as above, or Client(Config(username=..., password=...))
+
+criteria = search.Criteria(max_tld_length=2, max_renew=Decimal(10))
+for offer in search.search(client, ["s2s"], criteria):
+    print(offer.name, offer.renew, offer.first_year)
+
+# Functions that modify something return a Change. Nothing is sent until you apply it.
+change = dns.add_records("example.com", [dns.make_record("example.com", "A", "www", "192.0.2.1")])
+print(change.method, change.path, change.body)
+client.apply(change)
+```
+
+Every error derives from `openprovider.OpenproviderError`. The package is typed.
+
+## Development
+
+```sh
+uv sync
+uv run ruff format --check && uv run ruff check && uv run mypy && uv run pytest
+```
+
+The tests run against a local fake server and never contact Openprovider.
+`tests/test_e2e.py` runs every `op` command through the whole library, and fails
+when a command or public library function is not covered.
+
+`uv run pytest -m live` runs the read-only commands against the real API, with
+your own credentials. It never changes anything.
+
+## API notes
+
+- The full OpenAPI 2.0 spec is at <https://docs.openprovider.com/swagger.json>.
+  Download it to `openprovider-swagger.json` (ignored by git) and look up any
+  endpoint with `jq '.paths | keys' openprovider-swagger.json`.
+- Responses are wrapped as `{code, desc, data, warnings}`. `code != 0` means
+  an error, sometimes even with HTTP 200. An invalid token gives HTTP 500 with
+  code 196, not 401.
+- Domain endpoints take the numeric domain **id**, not the name. The library
+  looks up the id via `GET domains?domain_name_pattern=&extension=`.
+- Domains are `{name, extension}` pairs. `x.co.uk` is split at the first dot.
+- DNS changes go through `PUT dns/zones/{name}` with
+  `records: {add, remove, replace, update}`. A record removal must match the
+  stored record, with a relative name and without `ttl`: with `ttl` the API
+  reports success but removes nothing.
+- `domains/check` accepts 15 domains per request, not 20 (code 701).
+- Lists are paged with `limit`/`offset`, and `data.total` gives the count.
+  `Client.list_all()` follows the pages.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,495 @@
+"""op - command line tool for the Openprovider API.
+
+Commands that change something show the request and ask first.
+"""
+
+import argparse
+import json
+import logging
+import sys
+import urllib.parse
+from collections.abc import Callable, Sequence
+from decimal import Decimal, InvalidOperation
+from typing import Final
+
+from . import dns, domains, tlds
+from ._json import JsonObject, as_object, get_object, get_objects, get_str
+from .client import Change, Client
+from .errors import OpenproviderError
+from .search import MAX_CHECKS, Criteria, search
+
+DEFAULT_MAX_TLD_LENGTH: Final = 2
+DEFAULT_MAX_RENEW: Final = Decimal(15)
+EXIT_ERROR: Final = 1
+EXIT_INTERRUPTED: Final = 130
+YES: Final = ("y", "yes", "j", "ja")
+
+Command = Callable[[Client, argparse.Namespace], None]
+
+
+def show_json(data: object) -> None:
+    print(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+def confirm(args: argparse.Namespace, change: Change) -> bool:
+    print(f"{change.method} {change.path}", file=sys.stderr)
+    if change.body is not None:
+        print(json.dumps(change.body, indent=2, ensure_ascii=False), file=sys.stderr)
+    if args.dry_run:
+        print("(dry run, nothing sent)", file=sys.stderr)
+        return False
+    if args.yes:
+        return True
+    if not sys.stdin.isatty():
+        raise ValueError("refusing to change without a terminal; pass -y")
+    return input("Apply? [y/N] ").strip().lower() in YES
+
+
+def run_change(client: Client, args: argparse.Namespace, change: Change) -> None:
+    if confirm(args, change):
+        show_json(client.apply(change))
+
+
+# ---------------------------------------------------------------- account
+
+
+def cmd_login(client: Client, args: argparse.Namespace) -> None:
+    client.login()
+    print("ok, token cached in", client.config.cache_dir)
+
+
+def cmd_reseller(client: Client, args: argparse.Namespace) -> None:
+    show_json(client.get("resellers", {"with_statistics": True}))
+
+
+def cmd_raw(client: Client, args: argparse.Namespace) -> None:
+    params: dict[str, list[str]] = {}
+    for param in args.param:
+        key, separator, value = param.partition("=")
+        if not separator:
+            raise ValueError(f"expected k=v, got {param!r}")
+        params.setdefault(key, []).append(value)
+    body = as_object(json.loads(args.data)) if args.data else None
+    method = args.method.upper()
+    if method == "GET":
+        show_json(client.request(method, args.path, params, body))
+        return
+    path = args.path
+    if params:
+        path += "?" + urllib.parse.urlencode(params, doseq=True)
+    run_change(client, args, Change(method, path, body))
+
+
+def cmd_contacts(client: Client, args: argparse.Namespace) -> None:
+    rows = client.list_all("customers")
+    if args.json:
+        return show_json(rows)
+    for c in rows:
+        name = get_object(c, "name")
+        full_name = f"{get_str(name, 'first_name')} {get_str(name, 'last_name')}"
+        print(
+            f"{get_str(c, 'handle'):15} {get_str(c, 'company_name'):30} "
+            f"{full_name}  {get_str(c, 'email')}"
+        )
+
+
+def cmd_contact(client: Client, args: argparse.Namespace) -> None:
+    show_json(client.get(f"customers/{args.handle}"))
+
+
+# ---------------------------------------------------------------- domains
+
+
+def cmd_domains(client: Client, args: argparse.Namespace) -> None:
+    rows = domains.list_domains(client, args.pattern)
+    if args.json:
+        return show_json([d.raw for d in rows])
+    for d in rows:
+        print(
+            f"{d.name!s:35} {d.status:5} exp {d.expires}  autorenew={d.autorenew}  "
+            f"ns={d.ns_group or ','.join(d.nameservers)}"
+        )
+    print(f"{len(rows)} domains", file=sys.stderr)
+
+
+def cmd_domain(client: Client, args: argparse.Namespace) -> None:
+    show_json(domains.get_details(client, args.domain))
+
+
+def cmd_ns(client: Client, args: argparse.Namespace) -> None:
+    domain = domains.get_domain(client, args.domain)
+    if args.nameservers:
+        return run_change(client, args, domains.set_nameservers(domain, args.nameservers))
+    nameservers = get_objects(domain.raw, "name_servers")
+    if args.json:
+        return show_json(nameservers)
+    for n in nameservers:
+        print(get_str(n, "name"), get_str(n, "ip"), get_str(n, "ip6"))
+
+
+def cmd_set(client: Client, args: argparse.Namespace) -> None:
+    fields: JsonObject = {}
+    for item in args.fields:
+        key, separator, value = item.partition("=")
+        if not separator:
+            raise ValueError(f"expected field=value, got {item!r}")
+        try:
+            fields[key] = json.loads(value)
+        except ValueError:
+            fields[key] = value  # a plain string
+    run_change(client, args, domains.update(domains.get_domain(client, args.domain), fields))
+
+
+def cmd_autorenew(client: Client, args: argparse.Namespace) -> None:
+    domain = domains.get_domain(client, args.domain)
+    run_change(client, args, domains.set_autorenew(domain, args.value))
+
+
+def cmd_lock(client: Client, args: argparse.Namespace) -> None:
+    domain = domains.get_domain(client, args.domain)
+    run_change(client, args, domains.set_lock(domain, args.value == "on"))
+
+
+def cmd_renew(client: Client, args: argparse.Namespace) -> None:
+    domain = domains.get_domain(client, args.domain)
+    run_change(client, args, domains.renew(domain, args.period))
+
+
+def cmd_authcode(client: Client, args: argparse.Namespace) -> None:
+    if args.reset:
+        domain = domains.get_domain(client, args.domain)
+        run_change(client, args, domains.reset_authcode(domain))
+    else:
+        show_json(domains.get_authcode(client, args.domain))
+
+
+def cmd_check(client: Client, args: argparse.Namespace) -> None:
+    rows = domains.check(client, [domains.parse_domain(d) for d in args.domains])
+    if args.json:
+        return show_json(
+            [
+                {
+                    "domain": str(a.name),
+                    "status": a.status,
+                    "price": str(a.price.amount) if a.price else None,
+                    "currency": a.price.currency if a.price else None,
+                    "is_premium": a.is_premium,
+                    "reason": a.reason,
+                }
+                for a in rows
+            ]
+        )
+    for a in rows:
+        premium = "premium " if a.is_premium else ""
+        print(f"{a.name!s:35} {a.status:10} {a.price or ''!s:>12}  {premium}{a.reason}")
+
+
+def cmd_search(client: Client, args: argparse.Namespace) -> None:
+    criteria = Criteria(
+        tlds=tuple(t.lstrip(".").lower() for t in args.tld),
+        max_tld_length=None if args.tld else args.max_tld_length,
+        max_renew=args.max_renew,
+        max_first_year=args.max_first_year,
+        include_premium=args.premium,
+    )
+    offers = search(client, args.patterns, criteria, args.max_checks, refresh=args.refresh)
+    if args.json:
+        return show_json(
+            [
+                {
+                    "domain": str(o.name),
+                    "first_year": str(o.first_year.amount),
+                    "renew": str(o.renew.amount) if o.renew else None,
+                    "currency": o.first_year.currency,
+                    "min_years": o.tld.min_years,
+                    "is_premium": o.is_premium,
+                    "restrictions": o.tld.restrictions,
+                }
+                for o in offers
+            ]
+        )
+    if offers:
+        print(f"{'DOMAIN':25} {'RENEWAL/YR':>14} {'FIRST YEAR':>14}")
+    for o in offers:
+        notes = ["premium"] if o.is_premium else []
+        if o.tld.min_years > 1:
+            notes.append(f"min. {o.tld.min_years} years")
+        renewal = o.renew or "unknown"
+        print(f"{o.name!s:25} {renewal!s:>14} {o.first_year!s:>14}  {', '.join(notes)}".rstrip())
+    restricted = {o.tld.name: o.tld.restrictions for o in offers if o.tld.restrictions}
+    if restricted:
+        print("\nConditions:")
+    for name, restrictions in restricted.items():
+        print(f"  .{name}: {' '.join(restrictions)}")
+    print(f"{len(offers)} free, prices excluding VAT", file=sys.stderr)
+
+
+def describe_quote(domain: str, quote: domains.Quote) -> str:
+    premium = "  (premium)" if quote.is_premium else ""
+    return f"{domain}: renewal {quote.renew} a year, first year {quote.register}{premium}"
+
+
+def cmd_price(client: Client, args: argparse.Namespace) -> None:
+    quotes = {d: domains.get_quote(client, d) for d in args.domains}
+    if args.json:
+        return show_json(
+            [
+                {
+                    "domain": domain,
+                    "renew": str(q.renew.amount),
+                    "first_year": str(q.register.amount),
+                    "currency": q.renew.currency,
+                    "is_premium": q.is_premium,
+                }
+                for domain, q in quotes.items()
+            ]
+        )
+    for domain, quote in quotes.items():
+        print(describe_quote(domain, quote))
+
+
+def cmd_register(client: Client, args: argparse.Namespace) -> None:
+    quote = domains.get_quote(client, args.domain)
+    print(describe_quote(args.domain, quote), file=sys.stderr)
+    if args.max_renew is not None and quote.renew.amount > args.max_renew:
+        raise ValueError(f"renewal costs more than {args.max_renew} a year; not registering")
+    change = domains.register(
+        args.domain,
+        args.owner,
+        admin=args.admin,
+        tech=args.tech,
+        billing=args.billing,
+        years=args.period,
+        autorenew=args.autorenew,
+        nameservers=args.ns,
+        ns_group=args.ns_group,
+    )
+    run_change(client, args, change)
+
+
+def cmd_tld(client: Client, args: argparse.Namespace) -> None:
+    show_json(tlds.get_details(client, args.tld))
+
+
+# ---------------------------------------------------------------- dns
+
+
+def cmd_zones(client: Client, args: argparse.Namespace) -> None:
+    rows = dns.list_zones(client)
+    if args.json:
+        return show_json(rows)
+    for z in rows:
+        print(f"{get_str(z, 'name'):35} {get_str(z, 'type'):7} {get_str(z, 'provider')}")
+
+
+def cmd_dns(client: Client, args: argparse.Namespace) -> None:
+    zone = dns.zone_name(args.zone)
+    rows = dns.list_records(client, zone)
+    if args.type:
+        rows = [r for r in rows if get_str(r, "type").upper() == args.type.upper()]
+    if args.json:
+        return show_json(rows)
+
+    def name(record: JsonObject) -> str:
+        return dns.relative_name(get_str(record, "name"), zone)
+
+    for r in sorted(rows, key=lambda r: (get_str(r, "type"), name(r))):
+        record_type = get_str(r, "type")
+        prio = get_str(r, "prio") if record_type in dns.TYPES_WITH_PRIORITY else ""
+        print(
+            f"{record_type:6} {name(r) or dns.APEX:30} {get_str(r, 'ttl'):>6} {prio:>3}  "
+            f"{get_str(r, 'value')}"
+        )
+
+
+def cmd_dns_add(client: Client, args: argparse.Namespace) -> None:
+    record = dns.make_record(args.zone, args.type, args.name, args.value, args.ttl, args.prio)
+    run_change(client, args, dns.add_records(args.zone, [record]))
+
+
+def cmd_dns_rm(client: Client, args: argparse.Namespace) -> None:
+    found = dns.find_records(client, args.zone, args.type, args.name, args.value)
+    if len(found) > 1 and not args.all:
+        for r in found:
+            print("  ", dns.removal(r, args.zone), file=sys.stderr)
+        raise ValueError(f"{len(found)} records match; give the value or pass --all")
+    run_change(client, args, dns.remove_records(args.zone, found))
+
+
+def cmd_dns_set(client: Client, args: argparse.Namespace) -> None:
+    old = dns.find_records(client, args.zone, args.type, args.name)
+    new = [
+        dns.make_record(args.zone, args.type, args.name, v, args.ttl, args.prio)
+        for v in args.values
+    ]
+    run_change(client, args, dns.replace_records(args.zone, old, new))
+
+
+def cmd_zone_create(client: Client, args: argparse.Namespace) -> None:
+    run_change(client, args, dns.create_zone(args.zone, args.template))
+
+
+def cmd_nsgroups(client: Client, args: argparse.Namespace) -> None:
+    show_json(client.list_all("dns/nameservers/groups"))
+
+
+# ---------------------------------------------------------------- arguments
+
+
+def amount(text: str) -> Decimal:
+    """A price; accepts a decimal comma."""
+    try:
+        value = Decimal(text.replace(",", "."))
+    except InvalidOperation:
+        raise argparse.ArgumentTypeError(f"not an amount: {text!r}") from None
+    if not value.is_finite() or value < 0:
+        raise argparse.ArgumentTypeError(f"not an amount: {text!r}")
+    return value
+
+
+def add_global_options(parser: argparse.ArgumentParser, default: object) -> None:
+    """Options that work both before and after the command."""
+
+    def flag(*names: str, help_text: str) -> None:
+        parser.add_argument(*names, action="store_true", default=default, help=help_text)
+
+    flag("-y", "--yes", help_text="apply changes without asking")
+    flag("-n", "--dry-run", help_text="show changes, send nothing")
+    flag("--json", help_text="JSON output")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="op", description="Openprovider command line tool")
+    add_global_options(parser, default=False)
+    commands = parser.add_subparsers(metavar="command", required=True)
+
+    def command(name: str, function: Command, help_text: str) -> argparse.ArgumentParser:
+        sub = commands.add_parser(name, help=help_text, description=help_text)
+        # SUPPRESS: when absent here, keep the value given before the command.
+        add_global_options(sub, default=argparse.SUPPRESS)
+        sub.set_defaults(function=function)
+        return sub
+
+    p = command("search", cmd_search, "find free, short domains that stay cheap")
+    p.add_argument(
+        "patterns",
+        nargs="+",
+        metavar="pattern",
+        help="name without extension; ? is a letter, # a digit, * either (quote it)",
+    )
+    p.add_argument("--tld", nargs="+", default=[], help="only these extensions, of any length")
+    p.add_argument(
+        "--max-tld-length",
+        type=int,
+        default=DEFAULT_MAX_TLD_LENGTH,
+        help="longest extension to consider (default: %(default)s)",
+    )
+    p.add_argument(
+        "--max-renew",
+        type=amount,
+        default=DEFAULT_MAX_RENEW,
+        help="highest yearly renewal price (default: %(default)s)",
+    )
+    p.add_argument("--max-first-year", type=amount, help="highest price for the first year")
+    p.add_argument("--premium", action="store_true", help="include premium names")
+    p.add_argument("--refresh", action="store_true", help="fetch the price list again")
+    p.add_argument(
+        "--max-checks",
+        type=int,
+        default=MAX_CHECKS,
+        help="refuse searches that check more domains (default: %(default)s)",
+    )
+
+    p = command("check", cmd_check, "availability and registration price")
+    p.add_argument("domains", nargs="+")
+    p = command("price", cmd_price, "live first-year and renewal price of exact names")
+    p.add_argument("domains", nargs="+")
+    p = command("tld", cmd_tld, "extension details and prices")
+    p.add_argument("tld")
+    p = command("register", cmd_register, "register a domain")
+    p.add_argument("domain")
+    p.add_argument("--owner", required=True, help="contact handle")
+    p.add_argument("--max-renew", type=amount, help="refuse when renewal costs more a year")
+    p.add_argument("--admin")
+    p.add_argument("--tech")
+    p.add_argument("--billing")
+    p.add_argument("--period", type=int, default=1, help="years")
+    p.add_argument("--autorenew", default="default", choices=["on", "off", "default"])
+    p.add_argument("--ns-group")
+    p.add_argument("--ns", nargs="+", default=[])
+
+    p = command("domains", cmd_domains, "list your domains")
+    p.add_argument("pattern", nargs="?", help="part of the name, or a pattern with *")
+    p = command("domain", cmd_domain, "show one domain in full")
+    p.add_argument("domain")
+    p = command("ns", cmd_ns, "show or set nameservers")
+    p.add_argument("domain")
+    p.add_argument("nameservers", nargs="*")
+    p = command("set", cmd_set, "update domain fields: op set example.com owner_handle=XX123")
+    p.add_argument("domain")
+    p.add_argument("fields", nargs="+", metavar="field=value")
+    p = command("autorenew", cmd_autorenew, "set automatic renewal")
+    p.add_argument("domain")
+    p.add_argument("value", choices=["on", "off", "default"])
+    p = command("lock", cmd_lock, "set the transfer lock")
+    p.add_argument("domain")
+    p.add_argument("value", choices=["on", "off"])
+    p = command("renew", cmd_renew, "renew a domain")
+    p.add_argument("domain")
+    p.add_argument("--period", type=int, default=1, help="years")
+    p = command("authcode", cmd_authcode, "show or reset the transfer code")
+    p.add_argument("domain")
+    p.add_argument("--reset", action="store_true")
+
+    command("zones", cmd_zones, "list DNS zones")
+    p = command("dns", cmd_dns, "list the records of a zone")
+    p.add_argument("zone")
+    p.add_argument("--type")
+    p = command("dns-add", cmd_dns_add, "add a record: op dns-add example.com A www 192.0.2.1")
+    add_record_arguments(p)
+    p.add_argument("value")
+    p = command("dns-rm", cmd_dns_rm, "remove records")
+    p.add_argument("zone")
+    p.add_argument("type")
+    p.add_argument("name")
+    p.add_argument("value", nargs="?")
+    p.add_argument("--all", action="store_true", help="remove every match")
+    p = command("dns-set", cmd_dns_set, "replace all records of one type at one name")
+    add_record_arguments(p)
+    p.add_argument("values", nargs="+")
+    p = command("zone-create", cmd_zone_create, "create a master zone")
+    p.add_argument("zone")
+    p.add_argument("--template")
+    command("nsgroups", cmd_nsgroups, "list nameserver groups")
+
+    command("contacts", cmd_contacts, "list contact handles")
+    p = command("contact", cmd_contact, "show a contact handle")
+    p.add_argument("handle")
+    command("reseller", cmd_reseller, "account details and balance")
+    command("login", cmd_login, "log in and cache the token")
+    p = command("raw", cmd_raw, "any API call: op raw GET domains -p limit=5")
+    p.add_argument("method")
+    p.add_argument("path")
+    p.add_argument("-p", "--param", action="append", default=[], help="query parameter k=v")
+    p.add_argument("-d", "--data", help="JSON body")
+    return parser
+
+
+def add_record_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("zone")
+    parser.add_argument("type")
+    parser.add_argument("name", help="relative to the zone; @ is the zone itself")
+    parser.add_argument("--ttl", type=int, default=dns.DEFAULT_TTL)
+    parser.add_argument("--prio", type=int)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    logging.basicConfig(format="%(levelname)s %(message)s")
+    args = build_parser().parse_args(argv)
+    try:
+        args.function(Client(), args)
+    except (OpenproviderError, ValueError) as e:
+        print("error:", e, file=sys.stderr)
+        sys.exit(EXIT_ERROR)
+    except KeyboardInterrupt:
+        sys.exit(EXIT_INTERRUPTED)

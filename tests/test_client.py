@@ -1,0 +1,65 @@
+from pathlib import Path
+
+import pytest
+from conftest import FakeApi, tld
+
+from openprovider import (
+    ApiError,
+    AuthenticationError,
+    Client,
+    Config,
+    ConfigError,
+    TransportError,
+    load_config,
+)
+
+
+def test_token_is_cached_privately_and_reused(api: FakeApi, client: Client) -> None:
+    client.list_all("tlds")
+    Client(client.config).list_all("tlds")
+    assert api.logins == 1
+    assert client.config.cache_dir is not None
+    assert (client.config.cache_dir / "token.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_logs_in_again_when_token_expired(api: FakeApi, client: Client) -> None:
+    client.list_all("tlds")
+    api.valid_token = "token-2"
+    client.list_all("tlds")
+    assert api.logins == 2
+
+
+def test_wrong_password(api: FakeApi) -> None:
+    with pytest.raises(AuthenticationError):
+        Client(Config("user", "wrong", api_url=api.url)).get("tlds")
+    assert api.logins == 1
+
+
+def test_api_error_has_code(client: Client) -> None:
+    with pytest.raises(ApiError) as e:
+        client.get("nope")
+    assert (e.value.status, e.value.code) == (404, 1)
+
+
+def test_unreachable() -> None:
+    with pytest.raises(TransportError):
+        Client(Config("user", "secret", api_url="http://127.0.0.1:1")).get("tlds")
+
+
+def test_all_pages_in_order(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld(f"t{i}", 1, 1) for i in range(23)]
+    api.page_limit = 5  # smaller than the page size we ask for
+    assert [t["name"] for t in client.list_all("tlds")] == [f"t{i}" for i in range(23)]
+
+
+def test_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("OP_USERNAME", "OP_PASSWORD", "OP_IP", "OP_API"):
+        monkeypatch.delenv(key, raising=False)
+    path = tmp_path / "credentials"
+    with pytest.raises(ConfigError):
+        load_config(path)
+    path.write_text("# comment=1\nOP_USERNAME=me\nOP_PASSWORD='p=w'\n")
+    monkeypatch.setenv("OP_USERNAME", "env")
+    config = load_config(path)
+    assert (config.username, config.password) == ("env", "p=w")
+    assert "p=w" not in repr(config)

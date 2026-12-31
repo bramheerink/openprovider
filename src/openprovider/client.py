@@ -1,0 +1,198 @@
+"""HTTP client: login, token cache, error handling and paging."""
+
+import json
+import logging
+import os
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from http import HTTPStatus
+from typing import Final
+
+from ._json import JsonObject, as_object, get_int, get_object, get_objects, get_str
+from .config import Config, load_config
+from .errors import ApiError, AuthenticationError, TransportError, UnexpectedResponseError
+
+TOKEN_MAX_AGE_SECONDS: Final = 47 * 3600  # tokens live 48 hours
+TIMEOUT_SECONDS: Final = 60
+PAGE_SIZE: Final = 500
+MAX_PARALLEL_REQUESTS: Final = 8
+TOKEN_CACHE: Final = "token.json"
+# Sent with HTTP 500, not 401, when the token is missing or no longer valid.
+CODE_NOT_AUTHENTICATED: Final = 196
+
+log = logging.getLogger("openprovider")
+
+
+@dataclass(frozen=True)
+class Change:
+    """A request that modifies something. Inspect it, then pass it to Client.apply()."""
+
+    method: str
+    path: str
+    body: Mapping[str, object] | None = None
+
+
+class Client:
+    """Connection to the Openprovider API. Safe to share between threads."""
+
+    def __init__(self, config: Config | None = None) -> None:
+        self.config = config or load_config()
+        self._token: str | None = None
+        self._lock = threading.Lock()
+
+    def get(self, path: str, params: Mapping[str, object] | None = None) -> JsonObject:
+        return self.request("GET", path, params)
+
+    def apply(self, change: Change) -> JsonObject:
+        """Send a change to the API."""
+        return self.request(change.method, change.path, body=change.body)
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        params: Mapping[str, object] | None = None,
+        body: Mapping[str, object] | None = None,
+    ) -> JsonObject:
+        """Call the API and return "data" from the response; logs in when needed."""
+        token = self._get_token()
+        status, response = self._send(method, path, params, body, token)
+        if status == HTTPStatus.UNAUTHORIZED or response.get("code") == CODE_NOT_AUTHENTICATED:
+            token = self._get_token(rejected=token)
+            status, response = self._send(method, path, params, body, token)
+        code = get_int(response, "code", 0)
+        if status >= HTTPStatus.BAD_REQUEST or code != 0:
+            raise ApiError(status, code, get_str(response, "desc") or str(response))
+        for w in get_objects(response, "warnings"):
+            log.warning("%s: %s %s", w.get("code"), w.get("desc"), w.get("data") or "")
+        return get_object(response, "data")
+
+    def list_all(self, path: str, params: Mapping[str, object] | None = None) -> list[JsonObject]:
+        """All results of a paged endpoint. Pages after the first load in parallel."""
+
+        def page(offset: int) -> JsonObject:
+            return self.get(path, {**(params or {}), "limit": PAGE_SIZE, "offset": offset})
+
+        first = page(0)
+        results = get_objects(first, "results")
+        total = get_int(first, "total", len(results))
+        if results and len(results) < total:
+            offsets = range(len(results), total, len(results))
+            with ThreadPoolExecutor(MAX_PARALLEL_REQUESTS) as pool:
+                for data in pool.map(page, offsets):
+                    results += get_objects(data, "results")
+        return results
+
+    def login(self) -> None:
+        """Log in again, even when a valid token is cached."""
+        with self._lock:
+            self._token = self._login()
+
+    def _get_token(self, rejected: str | None = None) -> str:
+        with self._lock:
+            if self._token is None:
+                self._token = self._cached_token()
+            if self._token is None or self._token == rejected:
+                self._token = self._login()
+            return self._token
+
+    def _login(self) -> str:
+        credentials = {
+            "username": self.config.username,
+            "password": self.config.password,
+            "ip": self.config.ip,
+        }
+        status, response = self._send("POST", "auth/login", body=credentials)
+        code = get_int(response, "code", 0)
+        if status != HTTPStatus.OK or code != 0:
+            raise AuthenticationError(status, code, get_str(response, "desc") or "login failed")
+        token = get_str(get_object(response, "data"), "token")
+        if not token:
+            raise UnexpectedResponseError("login succeeded but returned no token")
+        self.write_cache(TOKEN_CACHE, token)
+        return token
+
+    def _cached_token(self) -> str | None:
+        token = self.read_cache(TOKEN_CACHE, TOKEN_MAX_AGE_SECONDS)
+        return token if isinstance(token, str) else None
+
+    def read_cache(self, name: str, max_age_seconds: float) -> object:
+        """A value saved by write_cache() for this account, or None when absent or too old."""
+        if self.config.cache_dir is None:
+            return None
+        path = self.config.cache_dir / name
+        try:
+            cached = as_object(json.loads(path.read_text(encoding="utf-8")))
+        except (FileNotFoundError, ValueError, UnexpectedResponseError):
+            return None  # absent or damaged: fetch again
+        saved = cached.get("ts")
+        if (
+            not isinstance(saved, (int, float))
+            or time.time() - saved >= max_age_seconds
+            or cached.get("user") != self.config.username
+            or cached.get("api") != self.config.api_url
+        ):
+            return None
+        return cached.get("value")
+
+    def write_cache(self, name: str, value: object) -> None:
+        directory = self.config.cache_dir
+        if directory is None:
+            return
+        directory.mkdir(parents=True, exist_ok=True)
+        cached = {
+            "ts": time.time(),
+            "user": self.config.username,
+            "api": self.config.api_url,
+            "value": value,
+        }
+        # mkstemp creates the file with mode 600; replacing is atomic.
+        fd, temporary = tempfile.mkstemp(dir=directory)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(cached, f)
+        os.replace(temporary, directory / name)
+
+    def _send(
+        self,
+        method: str,
+        path: str,
+        params: Mapping[str, object] | None = None,
+        body: Mapping[str, object] | None = None,
+        token: str | None = None,
+    ) -> tuple[int, JsonObject]:
+        url = f"{self.config.api_url.rstrip('/')}/{path.lstrip('/')}"
+        if params:
+            url += "?" + _encode(params)
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(url, data=data, method=method)
+        request.add_header("Content-Type", "application/json")
+        request.add_header("Accept", "application/json")
+        if token:
+            request.add_header("Authorization", f"Bearer {token}")
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as r:
+                status, raw = r.status, r.read()
+        except urllib.error.HTTPError as e:
+            with e:
+                status, raw = e.code, e.read()
+        except OSError as e:
+            raise TransportError(f"cannot reach {self.config.api_url}: {e}") from e
+        try:
+            return status, as_object(json.loads(raw)) if raw else {}
+        except ValueError as e:
+            raise UnexpectedResponseError(f"HTTP {status}: not JSON: {raw[:300]!r}") from e
+
+
+def _encode(params: Mapping[str, object]) -> str:
+    pairs: list[tuple[str, str]] = []
+    for key, value in params.items():
+        for v in value if isinstance(value, (list, tuple)) else [value]:
+            pairs.append((key, str(v).lower() if isinstance(v, bool) else str(v)))
+    return urllib.parse.urlencode(pairs)
