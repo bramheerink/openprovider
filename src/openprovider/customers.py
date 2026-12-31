@@ -122,9 +122,22 @@ def delete_customer(contact: Customer) -> Change:
     return api.customers.delete_customer(_validate.handle(contact.handle))
 
 
-def list_domain_email_verifications(client: Client) -> list[JsonObject]:
-    """Whether the owner's email address is verified, for each domain that needs it."""
-    return api.customers.list_domain_email_verifications(client)
+@dataclass(frozen=True)
+class EmailVerification:
+    """Whether the email address of a domain's owner is verified. The full response is in raw."""
+
+    domain: str
+    status: str
+    email: str
+    raw: JsonObject = field(repr=False, compare=False)
+
+
+def list_domain_email_verifications(client: Client) -> list[EmailVerification]:
+    """One for each domain that needs it."""
+    return [
+        EmailVerification(get_str(v, "domain"), get_str(v, "status"), get_str(v, "email"), v)
+        for v in api.customers.list_domain_email_verifications(client)
+    ]
 
 
 def restart_email_verification(email: str) -> Change:

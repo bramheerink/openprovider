@@ -17,7 +17,12 @@ def connect(args: argparse.Namespace) -> Client:
     if not sys.stdin.isatty():
         if is_new_login:
             raise ValueError("--new asks for your credentials, so it needs a terminal")
-        return Client(load_config(ask_password=_nobody_to_ask))
+        try:
+            return Client(load_config(ask_password=_nobody_to_ask))
+        except MissingCredentialsError as e:
+            raise MissingCredentialsError(
+                f"{e}, or run openprovider login --new in a terminal"
+            ) from e
     if is_new_login:
         return Client(_ask_credentials())
     try:

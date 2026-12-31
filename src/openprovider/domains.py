@@ -59,6 +59,25 @@ def parse_domain(text: str) -> DomainName:
 
 
 @dataclass(frozen=True)
+class Nameserver:
+    """One that is part of the domain it serves needs an address: a glue record."""
+
+    name: str
+    ip: str | None = None
+    ip6: str | None = None
+
+    def __str__(self) -> str:
+        return " ".join(filter(None, (self.name, self.ip, self.ip6)))
+
+
+def _read_nameservers(raw: Mapping[str, object]) -> list[Nameserver]:
+    return [
+        Nameserver(get_str(n, "name"), get_str(n, "ip") or None, get_str(n, "ip6") or None)
+        for n in get_objects(raw, "name_servers")
+    ]
+
+
+@dataclass(frozen=True)
 class Domain:
     """A domain in the account. The full API response is in raw."""
 
@@ -76,6 +95,11 @@ class Domain:
     @property
     def is_dnssec_enabled(self) -> bool:
         return self.raw.get("is_dnssec_enabled") is True
+
+    @property
+    def nameservers_in_full(self) -> list[Nameserver]:
+        """With the addresses of those that have one."""
+        return _read_nameservers(self.raw)
 
 
 @dataclass(frozen=True)
@@ -290,22 +314,6 @@ def _parse_availability(name: DomainName, results: Sequence[JsonObject]) -> Avai
     )
 
 
-@dataclass(frozen=True)
-class Nameserver:
-    """One that is part of the domain it serves needs an address: a glue record."""
-
-    name: str
-    ip: str | None = None
-    ip6: str | None = None
-
-    def __post_init__(self) -> None:
-        _validate.domain_name(self.name, "nameserver")
-        if self.ip is not None:
-            _validate.ip_address(self.ip, IPv4Address, "IPv4")
-        if self.ip6 is not None:
-            _validate.ip_address(self.ip6, IPv6Address, "IPv6")
-
-
 def parse_nameserver(text: str) -> Nameserver:
     """From "ns1.example.net", or with addresses "ns1.example.net=192.0.2.1,2001:db8::1"."""
     name, separator, rest = text.partition("=")
@@ -314,12 +322,25 @@ def parse_nameserver(text: str) -> Nameserver:
     ip6 = [a for a in addresses if ":" in a]
     if len(ip) > 1 or len(ip6) > 1:
         raise InvalidInputError(f"at most one IPv4 and one IPv6 address: {text!r}")
-    return Nameserver(name, next(iter(ip), None), next(iter(ip6), None))
+    nameserver = Nameserver(
+        _validate.domain_name(name, "nameserver"), next(iter(ip), None), next(iter(ip6), None)
+    )
+    _check_addresses(nameserver)
+    return nameserver
+
+
+def _check_addresses(nameserver: Nameserver) -> None:
+    if nameserver.ip is not None:
+        _validate.ip_address(nameserver.ip, IPv4Address, "IPv4")
+    if nameserver.ip6 is not None:
+        _validate.ip_address(nameserver.ip6, IPv6Address, "IPv6")
 
 
 def _nameservers(nameservers: Sequence[str | Nameserver]) -> list[JsonObject]:
     parsed = [parse_nameserver(n) if isinstance(n, str) else n for n in nameservers]
     names = _validate.nameservers([n.name for n in parsed])
+    for n in parsed:
+        _check_addresses(n)
     return [
         given({"name": name, "seq_nr": i, "ip": n.ip, "ip6": n.ip6})
         for i, (name, n) in enumerate(zip(names, parsed, strict=True))
@@ -335,6 +356,30 @@ def _refuse_missing_glue(domain: DomainName, nameservers: Sequence[JsonObject]) 
             raise InvalidInputError(
                 f"{name} is part of {domain}, so it needs an address: {name}=192.0.2.1"
             )
+
+
+def nameservers_in(change: Change) -> list[Nameserver]:
+    """The nameservers that a change sets; none when it leaves them alone or uses a group."""
+    return _read_nameservers(change.body or {})
+
+
+def nameserver_difference(domain: Domain, change: Change) -> tuple[list[str], list[str]]:
+    """What a change of this domain replaces and with what, as text; both empty if nothing."""
+    old = domain.nameservers_in_full
+    new = nameservers_in(change)
+    if group := get_str(change.body or {}, "ns_group"):
+        before = [f"group {domain.ns_group}"] if domain.ns_group else [n.name for n in old]
+        return _only_in_one(before, [f"group {group}"])
+    if not new:
+        return [], []
+    # The API can leave out addresses it knows, so those count only when the change has some.
+    has_addresses = any(n.ip or n.ip6 for n in new)
+    before = [(str(n) if has_addresses else n.name).lower() for n in old]
+    return _only_in_one(before, [str(n) for n in new])
+
+
+def _only_in_one(old: list[str], new: list[str]) -> tuple[list[str], list[str]]:
+    return [n for n in old if n not in new], [n for n in new if n not in old]
 
 
 def _refuse_broken_dnssec(domain: Domain, fields: JsonObject) -> None:

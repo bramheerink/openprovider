@@ -3,8 +3,7 @@
 import argparse
 import sys
 
-from .. import dns, preflight
-from .._json import get_objects, get_str
+from .. import dns, domains, preflight
 from ..client import Client
 from .output import NO_COST, require, run_change, show_difference, show_json, show_line
 
@@ -12,9 +11,9 @@ from .output import NO_COST, require, run_change, show_difference, show_json, sh
 def cmd_zones(client: Client, args: argparse.Namespace) -> None:
     rows = dns.list_zones(client)
     if args.json:
-        return show_json(rows)
+        return show_json([z.raw for z in rows])
     for z in rows:
-        show_line(f"{get_str(z, 'name'):35} {get_str(z, 'type'):7} {get_str(z, 'provider')}")
+        show_line(f"{z.name:35} {z.type:7} {z.provider}")
 
 
 def cmd_dns(client: Client, args: argparse.Namespace) -> None:
@@ -78,10 +77,9 @@ def cmd_zone_rm(client: Client, args: argparse.Namespace) -> None:
 def cmd_nsgroups(client: Client, args: argparse.Namespace) -> None:
     rows = dns.list_groups(client)
     if args.json:
-        return show_json(rows)
+        return show_json([g.raw for g in rows])
     for g in rows:
-        names = " ".join(get_str(n, "name") for n in get_objects(g, "name_servers"))
-        show_line(f"{get_str(g, 'ns_group'):25} {names}")
+        show_line(f"{g.name:25} {' '.join(g.nameservers)}")
 
 
 def cmd_nsgroup_add(client: Client, args: argparse.Namespace) -> None:
@@ -90,12 +88,8 @@ def cmd_nsgroup_add(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_nsgroup_set(client: Client, args: argparse.Namespace) -> None:
     change = dns.update_group(args.name, args.nameservers, accept_dnssec=args.accept_dnssec)
-    old = next((g for g in dns.list_groups(client) if get_str(g, "ns_group") == args.name), {})
-    names = [
-        [get_str(n, "name").lower() for n in get_objects(group, "name_servers")]
-        for group in (old, change.body or {})
-    ]
-    show_difference(*names)
+    old = next((g.nameservers for g in dns.list_groups(client) if g.name == args.name), ())
+    show_difference([n.lower() for n in old], [n.name for n in domains.nameservers_in(change)])
     require(preflight.group_nameservers(client, args.name, accept_dnssec=args.accept_dnssec))
     run_change(client, args, change, NO_COST)
 

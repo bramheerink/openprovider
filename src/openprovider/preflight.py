@@ -5,12 +5,15 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import partial
+from typing import Final
 
 from . import additional_data, api, contracts, dns, domains, tlds
 from ._json import get_decimal, get_object, get_objects, get_str
-from .client import MAX_PARALLEL_REQUESTS, Client
+from .client import MAX_PARALLEL_REQUESTS, Change, Client
 from .errors import ApiError, NotFoundError, UnexpectedResponseError
 from .money import Price
+
+OPENPROVIDER: Final = "openprovider"  # in the names of its nameservers
 
 
 @dataclass(frozen=True)
@@ -176,8 +179,11 @@ def group_nameservers(client: Client, group: str, *, accept_dnssec: bool = False
     return [Check("DNSSEC", accept_dnssec or not signed, on)]
 
 
-def has_zone(client: Client, domain: str) -> bool:
-    return _zone_exists(client, domain)
+def leaves_zone_unused(client: Client, domain: domains.Domain, change: Change) -> bool:
+    """Whether a change moves the domain to nameservers elsewhere, while it has a zone here."""
+    new = domains.nameservers_in(change)
+    is_elsewhere = not any(OPENPROVIDER in n.name.lower().split(".") for n in new)
+    return bool(new) and is_elsewhere and _zone_exists(client, str(domain.name))
 
 
 def new_zone(client: Client, zone: str) -> list[Check]:
@@ -277,7 +283,7 @@ def _group(client: Client, settings: domains.Settings) -> list[Callable[[], Chec
         return []
 
     def exists() -> Check:
-        found = any(get_str(g, "ns_group") == name for g in dns.list_groups(client))
+        found = any(g.name == name for g in dns.list_groups(client))
         return Check(f"nameserver group {name}", found, "found" if found else "does not exist")
 
     return [exists]

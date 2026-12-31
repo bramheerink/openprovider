@@ -81,7 +81,7 @@ def load_config(
     username = username or values.get("OPENPROVIDER_USERNAME")
     if not username:
         raise MissingCredentialsError(
-            f"no username: run openprovider login --new, or set it in {path}"
+            f"no username: set OPENPROVIDER_USERNAME, in the environment or in {path}"
         )
     return Config(
         username=username,

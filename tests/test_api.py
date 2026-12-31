@@ -159,6 +159,8 @@ HELPERS = {
     "domains.parse_domain",
     "domains.set_autorenew",
     "domains.set_lock",
+    "domains.nameserver_difference",
+    "domains.nameservers_in",
     "domains.parse_nameserver",
     "domains.set_nameservers",
     "domains.set_private_whois",
