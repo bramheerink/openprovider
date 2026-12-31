@@ -2,6 +2,26 @@
 
 from typing import Final
 
+FIRST_USE: Final = """\
+First use:
+  openprovider login --new     store your username and log in
+  openprovider login --help    password managers, environment variables, API access"""
+
+LOGIN: Final = """\
+Log in with your Openprovider username and password. The API has no separate key: logging
+in gives a token, which is kept in ~/.cache/openprovider and renewed when needed.
+
+First enable API access in the Openprovider control panel, and allow your IP address there.
+Then run openprovider login --new. It stores your username in
+~/.config/openprovider/credentials, and your password only if you say so. Without a stored
+password you are asked for it when a new login is needed.
+
+Settings, in that file or as environment variables, which take precedence:
+  OPENPROVIDER_USERNAME          your username
+  OPENPROVIDER_PASSWORD          your password, or instead of it:
+  OPENPROVIDER_PASSWORD_COMMAND  a command that prints it, such as pass show openprovider
+  OPENPROVIDER_IP                IP address to log in from; normally not needed"""
+
 EXAMPLES: Final = {
     "search": "openprovider search 's?s' go2 --max-renew 10",
     "check": "openprovider check example.nl example.eu",

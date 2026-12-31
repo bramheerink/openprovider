@@ -30,6 +30,7 @@ from openprovider import (
 )
 from openprovider.cli.help import EXAMPLES
 from openprovider.cli.parser import EXIT_USAGE, build_parser
+from openprovider.config import KEYS
 
 ZONE = "/dns/zones/example.com"
 DOMAIN = "/domains/7"
@@ -413,6 +414,12 @@ def test_help_explains_format_and_gives_an_example() -> None:
     text = run_op("contact-add", "--help")
     assert '"+31 20 1234567"' in text
     assert EXAMPLES["contact-add"] in text
+
+
+def test_help_explains_how_to_log_in() -> None:
+    assert EXAMPLES["login"] in run_op("--help")
+    text = run_op("login", "--help")
+    assert [key for key in KEYS if key not in text] == ["OPENPROVIDER_API"]  # rarely needed
 
 
 def test_wrong_arguments_show_how_it_should_be() -> None:

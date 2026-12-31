@@ -11,7 +11,7 @@ from .. import dns
 from ..client import TIMEOUT_SECONDS, Client
 from ..search import MAX_CHECKS
 from . import account, domain, find, login, zone
-from .help import ARGUMENTS, EXAMPLES
+from .help import ARGUMENTS, EXAMPLES, FIRST_USE, LOGIN
 
 DEFAULT_MAX_TLD_LENGTH: Final = 2
 DEFAULT_MAX_RENEW: Final = Decimal(15)
@@ -68,7 +68,11 @@ class Parser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     # Without abbreviations: "--s" must not quietly mean --skip-quarantine.
     parser = Parser(
-        prog="openprovider", description="Openprovider command line tool", allow_abbrev=False
+        prog="openprovider",
+        description="Openprovider command line tool",
+        epilog=FIRST_USE,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
     )
     add_global_options(parser, default=False)
     parser.add_argument("--version", action="version", version=f"%(prog)s {package_version()}")
@@ -272,7 +276,8 @@ def add_account_commands(command: AddCommand) -> None:
     p.add_argument("email")
     command("contracts", account.cmd_contracts, "list contracts and whether you signed them")
     command("reseller", account.cmd_reseller, "account details and balance")
-    p = command("login", login.cmd_login, "log in and cache the token")
+    p = command("login", login.cmd_login, "log in; --new sets up your username and password")
+    p.description = LOGIN
     p.add_argument("--new", action="store_true", help="ask for a username and password")
     p = command(
         "api",
