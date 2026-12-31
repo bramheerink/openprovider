@@ -333,6 +333,21 @@ def test_dry_run_shows_the_query(account: FakeApi) -> None:
     assert "DELETE domains/7?skip_soft_quarantine=True" in done.stderr
 
 
+@pytest.mark.parametrize(
+    ("arguments", "cost"),
+    [
+        ("renew example.com --period 2", "cost: 10.00 EUR; "),
+        ("autorenew example.com off", "cost: none"),
+        ("api ssl.renew_order id=7", "cost: unknown"),
+    ],
+)
+def test_dry_run_tells_the_cost(account: FakeApi, arguments: str, cost: str) -> None:
+    command = [sys.executable, "-m", "openprovider", *arguments.split(), "--dry-run"]
+    done = subprocess.run(command, check=True, capture_output=True, text=True)
+    assert cost in done.stderr
+    assert account.writes == []
+
+
 def test_reader_that_stops_early(account: FakeApi) -> None:
     command = [sys.executable, "-m", "openprovider", "domains", "--json"]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:

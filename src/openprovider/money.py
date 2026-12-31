@@ -1,4 +1,4 @@
-"""Prices as the API reports them, excluding VAT."""
+"""Prices. The API reports them excluding VAT."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -19,6 +19,9 @@ class Price:
     def per_year(self, years: int) -> "Price":
         """This price for a period of years, as a yearly price rounded to cents."""
         return Price((self.amount / years).quantize(CENT), self.currency)
+
+    def with_vat(self, percentage: Decimal) -> "Price":
+        return Price((self.amount * (1 + percentage / 100)).quantize(CENT), self.currency)
 
     def __str__(self) -> str:
         return f"{self.amount:.2f} {self.currency}"

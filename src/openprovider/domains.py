@@ -134,8 +134,8 @@ class Quote:
     is_premium: bool
 
 
-def get_price(client: Client, domain: str, operation: str) -> tuple[Price, bool]:
-    """What one year costs for this exact name, and whether it is a premium name.
+def get_price(client: Client, domain: str, operation: str, years: int = 1) -> tuple[Price, bool]:
+    """What this exact name costs for a number of years, and whether it is a premium name.
 
     operation is "create", "renew", "transfer", "trade" or "restore".
     """
@@ -145,7 +145,7 @@ def get_price(client: Client, domain: str, operation: str) -> tuple[Price, bool]
         domain_name=name.name,
         domain_extension=name.extension,
         operation=operation,
-        period=1,
+        period=years,
     )
     price = parse_price(get_object(data, "price"))
     if price is None:

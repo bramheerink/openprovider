@@ -106,19 +106,23 @@ Every command that changes something prints the request and asks
 `Apply? [y/N]`. `-y` skips the question.
 
 `--dry-run` (`-n`) sends nothing, but does check whether it would work. The exit
-status tells the result, and the same checks run before a real change:
+status tells the result. Every change also says what it costs, and the same checks
+run before a real change:
 
 ```console
 $ op register example.li --owner XX123456-NL --max-renew 10 --dry-run
 ok      availability: free
 ok      renewal: 6.56 EUR a year, within 10
-ok      balance: 137.70, costs 6.56 EUR excluding VAT
+ok      cost: 6.56 EUR excluding VAT, 7.94 EUR including 21%; balance 137.70, 129.76 afterwards
 ok      extra data: complete
 ok      contact XX123456-NL: Example BV
 POST domains
 ...
 (dry run, nothing sent)
 ```
+
+The VAT rate is the one of your Openprovider account; without VAT it is left out.
+`op api` and `op raw` cannot know what an operation costs, and say so.
 
 Openprovider can still refuse for reasons its API does not tell beforehand, such
 as an extension whose contract you have not signed.

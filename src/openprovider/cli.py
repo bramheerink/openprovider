@@ -29,6 +29,8 @@ EXIT_INTERRUPTED: Final = 130
 EXIT_BROKEN_PIPE: Final = 141  # what a shell reports for SIGPIPE
 STDIN: Final = "-"
 SECRETS: Final = ("auth_code",)
+NO_COST: Final = "none"
+UNKNOWN_COST: Final = "unknown, Openprovider may charge for this"
 YES: Final = ("y", "yes", "j", "ja")
 
 type Command = Callable[[Client, argparse.Namespace], None]
@@ -71,7 +73,12 @@ def require(checks: Sequence[preflight.Check]) -> None:
         raise ValueError(f"nothing sent, failed: {', '.join(failed)}")
 
 
-def run_change(client: Client, args: argparse.Namespace, change: Change) -> None:
+def run_change(
+    client: Client, args: argparse.Namespace, change: Change, cost: str | None = NO_COST
+) -> None:
+    """Send a change after asking. cost is None when the checks already showed it."""
+    if cost:
+        print(f"{'':7} cost: {cost}", file=sys.stderr)
     if confirm(args, change):
         show_json(client.apply(change))
 
@@ -103,7 +110,7 @@ def cmd_raw(client: Client, args: argparse.Namespace) -> None:
     path = args.path
     if params:
         path += "?" + urllib.parse.urlencode(params, doseq=True)
-    run_change(client, args, Change(method, path, body))
+    run_change(client, args, Change(method, path, body), UNKNOWN_COST)
 
 
 def cmd_api(client: Client, args: argparse.Namespace) -> None:
@@ -128,7 +135,7 @@ def cmd_api(client: Client, args: argparse.Namespace) -> None:
             values[name] = operations.parse_value(function, name, text)
     result = operations.call(client, function, values)
     if isinstance(result, Change):
-        run_change(client, args, result)
+        run_change(client, args, result, UNKNOWN_COST)
     else:
         show_json(result)
 
@@ -234,7 +241,8 @@ def cmd_lock(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_renew(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
-    run_change(client, args, domains.renew(domain, args.period))
+    require(preflight.renewal(client, args.domain, args.period))
+    run_change(client, args, domains.renew(domain, args.period), None)
 
 
 def cmd_delete(client: Client, args: argparse.Namespace) -> None:
@@ -247,7 +255,7 @@ def cmd_delete(client: Client, args: argparse.Namespace) -> None:
 def cmd_restore(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain, deleted=True)
     require(preflight.restoration(client, args.domain))
-    run_change(client, args, domains.restore(domain))
+    run_change(client, args, domains.restore(domain), None)
 
 
 def cmd_retry(client: Client, args: argparse.Namespace) -> None:
@@ -403,14 +411,14 @@ def cmd_register(client: Client, args: argparse.Namespace) -> None:
             client, args.domain, chosen, years=args.period, max_renew=args.max_renew
         )
     )
-    run_change(client, args, domains.register(args.domain, chosen, args.period))
+    run_change(client, args, domains.register(args.domain, chosen, args.period), None)
 
 
 def cmd_transfer(client: Client, args: argparse.Namespace) -> None:
     chosen = settings(args)
     require(preflight.transfer(client, args.domain, chosen, max_renew=args.max_renew))
     auth_code = read_auth_code(args.auth_code)
-    run_change(client, args, domains.transfer(args.domain, chosen, auth_code))
+    run_change(client, args, domains.transfer(args.domain, chosen, auth_code), None)
 
 
 def cmd_transfer_approve(client: Client, args: argparse.Namespace) -> None:
@@ -425,7 +433,7 @@ def cmd_trade(client: Client, args: argparse.Namespace) -> None:
     chosen = settings(args)
     require(preflight.trade(client, args.domain, chosen))
     auth_code = None if args.auth_code is None else read_auth_code(args.auth_code)
-    run_change(client, args, domains.trade(args.domain, chosen, auth_code))
+    run_change(client, args, domains.trade(args.domain, chosen, auth_code), None)
 
 
 def cmd_tld(client: Client, args: argparse.Namespace) -> None:

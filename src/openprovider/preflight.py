@@ -20,6 +20,46 @@ class Check:
     detail: str
 
 
+@dataclass(frozen=True)
+class Cost:
+    """What an operation takes from the account balance."""
+
+    price: Price
+    vat_percentage: Decimal
+    """As set for the account; 0 when VAT does not apply or is reverse-charged."""
+    balance: Decimal
+    is_premium: bool
+
+    @property
+    def total(self) -> Price:
+        return self.price.with_vat(self.vat_percentage)
+
+    @property
+    def is_affordable(self) -> bool:
+        return self.total.amount <= self.balance
+
+    def __str__(self) -> str:
+        premium = " (premium name)" if self.is_premium else ""
+        vat = f" excluding VAT, {self.total} including {self.vat_percentage}%"
+        after = self.balance - self.total.amount
+        return (
+            f"{self.price}{premium}{vat if self.vat_percentage else ''}; "
+            f"balance {self.balance:.2f}, {after:.2f} afterwards"
+        )
+
+
+def get_cost(client: Client, domain: str, operation: str, years: int = 1) -> Cost:
+    """operation is "create", "renew", "transfer", "trade" or "restore"."""
+    price, is_premium = domains.get_price(client, domain, operation, years)
+    account = api.resellers.get_reseller(client)
+    return Cost(
+        price=price,
+        vat_percentage=Decimal(get_str(account, "vatperc") or "0"),
+        balance=Decimal(get_str(account, "balance") or "0"),
+        is_premium=is_premium,
+    )
+
+
 def registration(
     client: Client,
     domain: str,
@@ -41,7 +81,7 @@ def registration(
     return _run(
         available,
         lambda: _renewal(client, domain, max_renew),
-        lambda: _balance(client, domain, "create", years),
+        lambda: _cost(client, domain, "create", years),
         *_settings(client, domain, "create", settings),
     )
 
@@ -63,20 +103,24 @@ def transfer(
         registered,
         lambda: _elsewhere(client, domain),
         lambda: _renewal(client, domain, max_renew),
-        lambda: _balance(client, domain, "transfer"),
+        lambda: _cost(client, domain, "transfer"),
         *_settings(client, domain, "transfer", settings),
     )
 
 
 def trade(client: Client, domain: str, settings: domains.Settings) -> list[Check]:
     return _run(
-        lambda: _balance(client, domain, "trade"),
+        lambda: _cost(client, domain, "trade"),
         *_contacts(client, settings.handles),
     )
 
 
+def renewal(client: Client, domain: str, years: int = 1) -> list[Check]:
+    return [_cost(client, domain, "renew", years)]
+
+
 def restoration(client: Client, domain: str) -> list[Check]:
-    return [_balance(client, domain, "restore")]
+    return [_cost(client, domain, "restore")]
 
 
 def new_zone(client: Client, zone: str) -> list[Check]:
@@ -124,11 +168,9 @@ def _renewal(client: Client, domain: str, limit: Decimal | None) -> Check:
     return Check("renewal", ok, f"{price} a year, {'within' if ok else 'above'} {limit}")
 
 
-def _balance(client: Client, domain: str, operation: str, years: int = 1) -> Check:
-    price, _ = domains.get_price(client, domain, operation)
-    cost = Price(price.amount * years, price.currency)
-    balance = Decimal(get_str(api.resellers.get_reseller(client), "balance") or "0")
-    return Check("balance", balance >= cost.amount, f"{balance:.2f}, costs {cost} excluding VAT")
+def _cost(client: Client, domain: str, operation: str, years: int = 1) -> Check:
+    cost = get_cost(client, domain, operation, years)
+    return Check("cost", cost.is_affordable, str(cost))
 
 
 def _settings(

@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 from conftest import FakeApi, tld
 
-from openprovider import Client, dns, preflight
+from openprovider import Client, Price, dns, preflight
 from openprovider.domains import Settings
 
 
@@ -12,7 +12,7 @@ def account(api: FakeApi) -> None:
     api.tlds = [tld("aa", 5, 8)]
     api.objects = {
         "/customers/XX1": {"handle": "XX1", "company_name": "Example BV"},
-        "/resellers": {"balance": 12},
+        "/resellers": {"balance": 12.5, "vatperc": 21},
         "/domains/additional-data": [{"name": "legal_type", "required": True}],
     }
     api.lists = {"/dns/zones": [{"name": "example.com"}]}
@@ -35,7 +35,7 @@ def test_registration_that_would_work(api: FakeApi, client: Client) -> None:
     assert [c.subject for c in checks] == [
         "availability",
         "renewal",
-        "balance",
+        "cost",
         "extra data",
         "contact XX1",
     ]
@@ -50,7 +50,7 @@ def test_every_reason_is_reported_at_once(api: FakeApi, client: Client) -> None:
     assert failures(checks) == [
         "availability: active",
         "renewal: 8.00 EUR a year, above 7",
-        "balance: 12.00, costs 15.00 EUR excluding VAT",
+        "cost: 15.00 EUR excluding VAT, 18.15 EUR including 21%; balance 12.50, -5.65 afterwards",
         "extra data: legal_type is required",
         "contact XX2: no such path",
     ]
@@ -83,3 +83,20 @@ def test_transfer(api: FakeApi, client: Client) -> None:
         "account: already in this account"
     ]
     assert failures(preflight.transfer(client, "free.aa", complete)) == ["domain: not registered"]
+
+
+@pytest.mark.parametrize(("balance", "affordable"), [("7.94", True), ("7.93", False)])
+def test_cost_includes_vat(balance: str, affordable: bool) -> None:
+    cost = preflight.Cost(Price(Decimal("6.56"), "EUR"), Decimal(21), Decimal(balance), False)
+    assert str(cost.total) == "7.94 EUR"
+    assert cost.is_affordable is affordable
+
+
+def test_renewal_for_more_years(client: Client) -> None:
+    [check] = preflight.renewal(client, "s2s.aa", 2)
+    assert (check.ok, check.detail.partition(",")[0]) == (False, "16.00 EUR excluding VAT")
+
+
+def test_cost_without_vat() -> None:
+    cost = preflight.Cost(Price(Decimal("6.56"), "EUR"), Decimal(0), Decimal(10), False)
+    assert str(cost) == "6.56 EUR; balance 10.00, 3.44 afterwards"
