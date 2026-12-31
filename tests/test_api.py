@@ -142,6 +142,7 @@ HELPERS = {
     "domains.set_autorenew",
     "domains.set_lock",
     "domains.set_nameservers",
+    "domains.set_private_whois",
 }
 
 

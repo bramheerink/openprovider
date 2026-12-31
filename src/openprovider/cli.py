@@ -238,6 +238,26 @@ def cmd_autorenew(client: Client, args: argparse.Namespace) -> None:
     run_change(client, args, domains.set_autorenew(domain, args.value))
 
 
+def cmd_privacy(client: Client, args: argparse.Namespace) -> None:
+    domain = domains.get_domain(client, args.domain)
+    if args.value is None:
+        if args.json:
+            return show_json(
+                {
+                    "domain": str(domain.name),
+                    "enabled": domain.is_private_whois_enabled,
+                    "allowed": domain.is_private_whois_allowed,
+                }
+            )
+        state = "on" if domain.is_private_whois_enabled else "off"
+        note = "" if domain.is_private_whois_allowed else f"  (not for .{domain.name.extension})"
+        print(f"{domain.name}: {state}{note}")
+        return
+    enabled = args.value == "on"
+    cost = UNKNOWN_COST if enabled else NO_COST
+    run_change(client, args, domains.set_private_whois(domain, enabled), cost)
+
+
 def cmd_lock(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
     run_change(client, args, domains.set_lock(domain, args.value == "on"))
@@ -393,6 +413,7 @@ def settings(args: argparse.Namespace) -> domains.Settings:
         autorenew=args.autorenew,
         nameservers=args.ns,
         ns_group=args.ns_group,
+        private_whois=args.privacy,
         additional_data=dict(operations.split_value(item) for item in args.data),
     )
 
@@ -505,7 +526,30 @@ def cmd_zone_create(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_nsgroups(client: Client, args: argparse.Namespace) -> None:
-    show_json(client.list_all("dns/nameservers/groups"))
+    rows = dns.list_groups(client)
+    if args.json:
+        return show_json(rows)
+    for g in rows:
+        names = " ".join(get_str(n, "name") for n in get_objects(g, "name_servers"))
+        print(f"{get_str(g, 'ns_group'):25} {names}")
+
+
+def cmd_nsgroup_add(client: Client, args: argparse.Namespace) -> None:
+    run_change(client, args, dns.create_group(args.name, args.nameservers))
+
+
+def cmd_nsgroup_set(client: Client, args: argparse.Namespace) -> None:
+    run_change(client, args, dns.update_group(args.name, args.nameservers))
+
+
+def cmd_nsgroup_rm(client: Client, args: argparse.Namespace) -> None:
+    run_change(client, args, dns.delete_group(args.name))
+
+
+def cmd_zone_rm(client: Client, args: argparse.Namespace) -> None:
+    count = len(dns.list_zone_records(client, args.zone))
+    print(f"{dns.zone_name(args.zone)}: {count} records will be lost", file=sys.stderr)
+    run_change(client, args, dns.delete_zone(args.zone))
 
 
 # ---------------------------------------------------------------- arguments
@@ -628,6 +672,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = command("autorenew", cmd_autorenew, "set automatic renewal")
     p.add_argument("domain")
     p.add_argument("value", choices=["on", "off", "default"])
+    p = command("privacy", cmd_privacy, "show or set whether WHOIS hides the contacts")
+    p.add_argument("domain")
+    p.add_argument("value", nargs="?", choices=["on", "off"])
     p = command("lock", cmd_lock, "set the transfer lock")
     p.add_argument("domain")
     p.add_argument("value", choices=["on", "off"])
@@ -666,7 +713,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = command("zone-create", cmd_zone_create, "create a master zone")
     p.add_argument("zone")
     p.add_argument("--template")
+    p = command("zone-rm", cmd_zone_rm, "remove a zone with all its records")
+    p.add_argument("zone")
     command("nsgroups", cmd_nsgroups, "list nameserver groups")
+    p = command("nsgroup-add", cmd_nsgroup_add, "create a nameserver group")
+    p.add_argument("name")
+    p.add_argument("nameservers", nargs="+")
+    p = command("nsgroup-set", cmd_nsgroup_set, "replace the nameservers of a group")
+    p.add_argument("name")
+    p.add_argument("nameservers", nargs="+")
+    p = command("nsgroup-rm", cmd_nsgroup_rm, "remove a nameserver group")
+    p.add_argument("name")
 
     command("contacts", cmd_contacts, "list contact handles")
     p = command("contact", cmd_contact, "show a contact handle")
@@ -728,6 +785,7 @@ def add_settings(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--tech", help="contact handle (default: the owner)")
     parser.add_argument("--billing", help="contact handle (default: the owner)")
     parser.add_argument("--autorenew", default="default", choices=["on", "off", "default"])
+    parser.add_argument("--privacy", action="store_true", help="hide the contacts from WHOIS")
     parser.add_argument("--ns", nargs="+", default=[], help="nameservers")
     parser.add_argument("--ns-group", help="nameserver group")
     parser.add_argument(

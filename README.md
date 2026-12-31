@@ -76,7 +76,9 @@ op trade example.be --owner XX654321-NL  # change of owner through the registry
 op domains                               # all domains: status, expiry, autorenew, NS
 op domain example.com                    # everything about one domain
 op ns example.com ns1.example.net ns2.example.net
+op nsgroup-add mine ns1.example.net ns2.example.net   # reuse with --ns-group mine
 op autorenew example.com on
+op privacy example.com on                # hide the contacts from WHOIS
 op set example.com owner_handle=XX123456-NL is_private_whois_enabled=true
 
 op delete example.com                    # restorable while in quarantine

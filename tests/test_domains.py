@@ -101,3 +101,9 @@ def test_delete_options(example: domains.Domain) -> None:
     assert not domains.delete_domain(example).params
     everything = domains.delete_domain(example, skip_quarantine=True, force=True)
     assert everything.params == {"skip_soft_quarantine": True, "force_delete": True}
+
+
+def test_private_whois_only_where_allowed(example: domains.Domain) -> None:
+    assert domains.set_private_whois(example, False).body == {"is_private_whois_enabled": False}
+    with pytest.raises(ValueError, match=r"\.com has no private WHOIS"):
+        domains.set_private_whois(example, True)

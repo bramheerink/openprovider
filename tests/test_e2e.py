@@ -62,6 +62,7 @@ READS = [
     Read("domains", "example.com"),
     Read("domain example.com", '"comments": "details"'),
     Read("ns example.com", "ns1.example.net 192.0.2.53"),
+    Read("privacy example.com", "example.com: off"),
     Read("authcode example.com", "s3cret"),
     Read("zones", "example.com"),
     Read("dns example.com", "192.0.2.1"),
@@ -128,6 +129,27 @@ WRITES = [
         {"comments": "hi", "is_locked": True},
     ),
     Write("autorenew example.com on", "PUT", DOMAIN, {"autorenew": "on"}),
+    Write("privacy example.com on", "PUT", DOMAIN, {"is_private_whois_enabled": True}),
+    Write("zone-rm example.com", "DELETE", ZONE, None),
+    Write(
+        "nsgroup-add mine ns1.example.net ns2.example.net",
+        "POST",
+        "/dns/nameservers/groups",
+        {
+            "ns_group": "mine",
+            "name_servers": [
+                {"name": "ns1.example.net", "seq_nr": 0},
+                {"name": "ns2.example.net", "seq_nr": 1},
+            ],
+        },
+    ),
+    Write(
+        "nsgroup-set mine ns3.example.net",
+        "PUT",
+        "/dns/nameservers/groups/mine",
+        {"name_servers": [{"name": "ns3.example.net", "seq_nr": 0}]},
+    ),
+    Write("nsgroup-rm mine", "DELETE", "/dns/nameservers/groups/mine", None),
     Write("lock example.com off", "PUT", DOMAIN, {"is_locked": False}),
     Write("renew example.com --period 2", "POST", f"{DOMAIN}/renew", {"period": 2}),
     Write("delete example.com", "DELETE", DOMAIN, None),
@@ -220,6 +242,7 @@ def account(api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fa
     domain: dict[str, object] = {
         "id": 7,
         "domain": {"name": "example", "extension": "com"},
+        "is_private_whois_allowed": True,
         "expiration_date": "2027-12-30 23:59:59",
         "name_servers": [{"name": "ns1.example.net", "ip": "192.0.2.53"}],
     }

@@ -3,7 +3,9 @@
 from collections.abc import Sequence
 from typing import Final
 
+from . import api
 from ._json import JsonObject, get_str
+from .api.dns import NsGroupNameServersSet
 from .client import Change, Client
 from .domains import parse_domain
 from .errors import NotFoundError
@@ -107,3 +109,30 @@ def create_zone(zone: str, template: str | None = None) -> Change:
     if template:
         body["template_name"] = template
     return Change("POST", "dns/zones", body)
+
+
+def delete_zone(zone: str) -> Change:
+    """Remove a zone with all its records."""
+    return api.dns.delete_zone(zone_name(zone))
+
+
+def list_groups(client: Client) -> list[JsonObject]:
+    """Nameserver groups: named sets of nameservers to use for many domains."""
+    return api.dns.list_groups(client)
+
+
+def create_group(name: str, nameservers: Sequence[str]) -> Change:
+    return api.dns.create_group(ns_group=name, name_servers=_name_servers(nameservers))
+
+
+def update_group(name: str, nameservers: Sequence[str]) -> Change:
+    """Replace the nameservers of a group, for every domain that uses it."""
+    return api.dns.update_group(name, name_servers=_name_servers(nameservers))
+
+
+def delete_group(name: str) -> Change:
+    return api.dns.delete_group(name)
+
+
+def _name_servers(names: Sequence[str]) -> list[NsGroupNameServersSet]:
+    return [{"name": name, "seq_nr": i} for i, name in enumerate(names)]

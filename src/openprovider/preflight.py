@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from functools import partial
 
-from . import additional_data, api, dns, domains
+from . import additional_data, api, dns, domains, tlds
 from ._json import JsonObject, get_str
 from .client import MAX_PARALLEL_REQUESTS, Client
 from .errors import ApiError, NotFoundError, UnexpectedResponseError
@@ -182,7 +182,13 @@ def _settings(
         problems = additional_data.problems(wanted, settings.additional_data)
         return Check("extra data", not problems, "; ".join(problems) or "complete")
 
-    return [complete, *_contacts(client, settings.handles)]
+    def private_whois() -> Check:
+        extension = domains.parse_domain(domain).extension
+        allowed = tlds.get_tld(client, extension).get("is_private_whois_allowed") is True
+        return Check("private WHOIS", allowed, "possible" if allowed else f"not for .{extension}")
+
+    checks = [complete, *_contacts(client, settings.handles)]
+    return [*checks, private_whois] if settings.private_whois else checks
 
 
 def _contacts(client: Client, handles: Iterable[str]) -> list[Callable[[], Check]]:

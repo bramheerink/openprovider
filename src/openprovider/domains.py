@@ -49,6 +49,8 @@ class Domain:
     autorenew: str
     nameservers: tuple[str, ...]
     ns_group: str
+    is_private_whois_enabled: bool
+    is_private_whois_allowed: bool
     raw: JsonObject = field(repr=False, compare=False)
 
 
@@ -76,6 +78,8 @@ def _parse(raw: JsonObject) -> Domain:
         autorenew=get_str(raw, "autorenew"),
         nameservers=tuple(get_str(n, "name") for n in get_objects(raw, "name_servers")),
         ns_group=get_str(raw, "ns_group"),
+        is_private_whois_enabled=raw.get("is_private_whois_enabled") is True,
+        is_private_whois_allowed=raw.get("is_private_whois_allowed") is True,
         raw=raw,
     )
 
@@ -191,6 +195,13 @@ def set_lock(domain: Domain, locked: bool) -> Change:
     return update_domain(domain, {"is_locked": locked})
 
 
+def set_private_whois(domain: Domain, enabled: bool) -> Change:
+    """Hide the contacts from WHOIS, or show them."""
+    if enabled and not domain.is_private_whois_allowed:
+        raise ValueError(f"{domain.name}: .{domain.name.extension} has no private WHOIS")
+    return update_domain(domain, {"is_private_whois_enabled": enabled})
+
+
 def renew_domain(domain: Domain, years: int = 1) -> Change:
     return Change("POST", f"domains/{domain.id}/renew", {"period": years})
 
@@ -236,6 +247,8 @@ class Settings:
     nameservers: Sequence[str] = ()
     ns_group: str | None = None
     additional_data: Mapping[str, str] = field(default_factory=dict)
+    private_whois: bool = False
+    """Hide the contacts from WHOIS; not every extension allows it."""
 
     @property
     def handles(self) -> list[str]:
@@ -251,6 +264,8 @@ class Settings:
             "billing_handle": self.billing or self.owner,
             "autorenew": self.autorenew,
         }
+        if self.private_whois:
+            body["is_private_whois_enabled"] = True
         if self.additional_data:
             body["additional_data"] = dict(self.additional_data)
         if self.ns_group:

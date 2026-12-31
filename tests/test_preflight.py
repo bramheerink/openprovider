@@ -100,3 +100,11 @@ def test_renewal_for_more_years(client: Client) -> None:
 def test_cost_without_vat() -> None:
     cost = preflight.Cost(Price(Decimal("6.56"), "EUR"), Decimal(0), Decimal(10), False)
     assert str(cost) == "6.56 EUR; balance 10.00, 3.44 afterwards"
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_private_whois(api: FakeApi, client: Client, allowed: bool) -> None:
+    api.objects["/tlds/aa"] = {"name": "aa", "is_private_whois_allowed": allowed}
+    settings = Settings(owner="XX1", private_whois=True, additional_data={"legal_type": "CCT"})
+    expected = [] if allowed else ["private WHOIS: not for .aa"]
+    assert failures(preflight.registration(client, "s2s.aa", settings)) == expected
