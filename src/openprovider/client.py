@@ -21,7 +21,6 @@ from .config import Config, load_config
 from .errors import (
     ApiError,
     AuthenticationError,
-    ConfigError,
     InvalidInputError,
     NoAnswerError,
     TransportError,
@@ -30,6 +29,8 @@ from .errors import (
 
 TOKEN_MAX_AGE_SECONDS: Final = 47 * 3600  # tokens live 48 hours
 TIMEOUT_SECONDS: Final = 60
+# Trying a wrong password again and again could lock the account.
+REFUSED_LOGIN_SECONDS: Final = 60
 PAGE_SIZE: Final = 500
 MAX_PARALLEL_REQUESTS: Final = 8
 TOKEN_CACHE: Final = "token.json"
@@ -39,10 +40,19 @@ GATEWAY_ERRORS: Final = (
     HTTPStatus.SERVICE_UNAVAILABLE,
     HTTPStatus.GATEWAY_TIMEOUT,
 )
-# Sent with HTTP 500, not 401, when the token is missing or no longer valid.
+# Sent with HTTP 500, not 401, for a wrong password and a missing or expired token.
 CODE_NOT_AUTHENTICATED: Final = 196
 
 log = logging.getLogger("openprovider")
+
+
+@dataclass(frozen=True)
+class _RefusedLogin:
+    config: Config
+    time: float
+    status: int
+    code: int
+    message: str
 
 
 @dataclass(frozen=True)
@@ -82,8 +92,7 @@ class Client:
         self._token: str | None = None
         self._lock = threading.Lock()
         self._is_token_accepted = False
-        self._refused: tuple[str, AuthenticationError | ConfigError] | None = None
-        """An expired token, and why logging in again failed."""
+        self._refused: _RefusedLogin | None = None
         self._opener = urllib.request.build_opener(_AnyStatus)
 
     def get(self, path: str, params: Mapping[str, object] | None = None) -> JsonObject:
@@ -132,10 +141,11 @@ class Client:
             token = self._get_token(rejected=token)
             status, response = self._send(method, path, params, body, token, timeout)
         self._is_token_accepted = True
-        if method != "GET" and "code" not in response:
-            raise UnexpectedResponseError(f"HTTP {status} without a result")
         code = get_int(response, "code", 0)
-        if status >= HTTPStatus.MULTIPLE_CHOICES or code != 0:
+        is_error = status >= HTTPStatus.MULTIPLE_CHOICES
+        if method != "GET" and ("code" not in response or (is_error and code == 0)):
+            raise UnexpectedResponseError(f"HTTP {status} without a clear result")
+        if is_error or code != 0:
             raise ApiError(status, code, get_str(response, "desc") or str(response))
         for w in get_objects(response, "warnings"):
             log.warning("%s: %s %s", w.get("code"), w.get("desc"), w.get("data") or "")
@@ -158,38 +168,52 @@ class Client:
         return results
 
     def login(self) -> None:
-        """Log in again, even when a valid token is cached."""
+        """Log in again, even when a valid token is cached.
+
+        Also right after a refused login. Other calls do not try that again for a minute,
+        unless config is replaced.
+        """
         with self._lock:
             self._token = self._login()
             self._refused = None
 
-    def ensure_login(self) -> None:
+    def ensure_login(self, timeout: float = TIMEOUT_SECONDS) -> None:
         """Log in unless there is a token that works. Do this before starting threads: a
         question for the password then comes from the main thread.
         """
         self._get_token()
         if not self._is_token_accepted:  # it comes from the cache and may have expired
             try:
-                self.get("resellers")
+                self.request("GET", "resellers", timeout=timeout)
             except AuthenticationError:
                 raise
-            except ApiError:
-                pass  # refused for another reason, so the token is fine
+            except (ApiError, NoAnswerError, UnexpectedResponseError):
+                pass  # not about the login; what comes next may still work
 
     def _get_token(self, rejected: str | None = None) -> str:
         with self._lock:
             if self._token is None:
                 self._token = self._cached_token()
             if self._token is None or self._token == rejected:
-                if rejected and self._refused and self._refused[0] == rejected:
-                    raise self._refused[1]  # another try could lock the account
+                self._raise_if_just_refused()
                 try:
                     self._token = self._login()
-                except (AuthenticationError, ConfigError) as e:
-                    if rejected:
-                        self._refused = rejected, e
+                except AuthenticationError as e:
+                    if e.code == CODE_NOT_AUTHENTICATED or e.status == HTTPStatus.UNAUTHORIZED:
+                        self._refused = _RefusedLogin(
+                            self.config, time.monotonic(), e.status, e.code, e.message
+                        )
                     raise
             return self._token
+
+    def _raise_if_just_refused(self) -> None:
+        r = self._refused
+        if (
+            r is not None
+            and r.config is self.config
+            and time.monotonic() - r.time < REFUSED_LOGIN_SECONDS
+        ):
+            raise AuthenticationError(r.status, r.code, r.message)
 
     def _login(self) -> str:
         try:

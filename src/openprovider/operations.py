@@ -157,7 +157,9 @@ def _check_type(kind: object, value: object, where: str) -> None:
 
 def _is_possible(value: object) -> bool:
     """No field takes a number below 0, and JSON has no infinity."""
-    return not isinstance(value, (int, float)) or (math.isfinite(value) and value >= 0)
+    if isinstance(value, float) and not math.isfinite(value):
+        return False
+    return not isinstance(value, (int, float)) or value >= 0
 
 
 def _has_placeholder(value: object) -> bool:

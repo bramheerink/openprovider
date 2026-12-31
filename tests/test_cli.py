@@ -92,6 +92,15 @@ def test_cname_stands_alone(
     assert api.writes == []
 
 
+def test_cname_at_the_zone_itself_is_named(
+    api: FakeApi, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.records = [{"type": "CNAME", "name": "example.com", "value": "a.test", "ttl": 900}]
+    with pytest.raises(SystemExit):
+        cli.main(["-y", "dns-set", "example.com", "A", "@", "192.0.2.1"])
+    assert "must be the only record at @" in capsys.readouterr().err
+
+
 def test_cname_can_be_replaced(api: FakeApi) -> None:
     api.records = [{"type": "CNAME", "name": "www.example.com", "value": "a.test", "ttl": 900}]
     cli.main(["-y", "dns-set", "example.com", "CNAME", "www", "b.test"])

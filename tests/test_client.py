@@ -1,5 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import FakeApi, tld
@@ -100,6 +102,7 @@ def test_unusable_cache_is_no_problem(api: FakeApi, tmp_path: Path) -> None:
         (500, b""),
         (204, b""),
         (408, b"{}"),
+        (500, b'{"code": 0}'),
         (302, b""),
     ],
 )
@@ -143,6 +146,55 @@ def test_expired_token_and_wrong_password(api: FakeApi, tmp_path: Path) -> None:
         futures = [pool.submit(client.get, "resellers") for _ in range(30)]
     assert all(isinstance(f.exception(), AuthenticationError) for f in futures)
     assert api.logins == 3
+
+
+def test_threads_share_a_refused_login(api: FakeApi) -> None:
+    client = Client(Config("user", "wrong", api_url=api.url))
+    with ThreadPoolExecutor(8) as pool:
+        futures = [pool.submit(client.get, "resellers") for _ in range(30)]
+    errors = {f.exception() for f in futures}
+    assert len(errors) == 30  # each its own: a shared one would keep growing
+    assert all(isinstance(e, AuthenticationError) for e in errors)
+    assert api.logins == 1
+
+
+def test_temporary_login_failure_is_forgotten(
+    api: FakeApi, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    right = api.handle
+
+    def busy(*args: Any) -> tuple[int, dict[str, object]]:
+        return 429, {"code": 1, "desc": "try later"}
+
+    monkeypatch.setattr(api, "handle", busy)
+    with pytest.raises(AuthenticationError, match="try later"):
+        client.list_all("tlds")
+    monkeypatch.setattr(api, "handle", right)
+    assert client.list_all("tlds") == []
+
+
+def test_new_config_after_a_refused_login(api: FakeApi, client: Client) -> None:
+    right = client.config
+    client.config = replace(right, password="wrong")
+    with pytest.raises(AuthenticationError):
+        client.list_all("tlds")
+    client.config = right
+    assert client.list_all("tlds") == []
+
+
+def test_check_works_when_the_first_request_fails(
+    api: FakeApi, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.login()
+    api.tlds = [tld("aa", 5, 5)]
+    right = api.handle
+
+    def handle(method: str, path: str, *rest: Any) -> tuple[int, dict[str, object]]:
+        return (503, {}) if path == "/resellers" else right(method, path, *rest)
+
+    monkeypatch.setattr(api, "handle", handle)
+    [found] = check_domain(Client(client.config), [parse_domain("s2s.aa")])
+    assert found.is_free
 
 
 def test_login_after_a_refused_one(api: FakeApi, tmp_path: Path) -> None:

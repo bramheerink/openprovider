@@ -160,7 +160,7 @@ def check_domain(
             return Availability(name, STATUS_UNKNOWN, str(e), None, is_premium=False)
 
     wanted = list(dict.fromkeys(domains))
-    client.ensure_login()
+    client.ensure_login(timeout)
     with ThreadPoolExecutor(MAX_PARALLEL_CHECKS) as pool:
         found = list(pool.map(check, wanted))
     if errors and len(errors) == len(wanted):

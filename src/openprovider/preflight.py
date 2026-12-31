@@ -191,7 +191,7 @@ def _cname(records: Iterable[dns.Record], name: str) -> Check:
     return Check(
         "CNAME",
         conflict is None,
-        "no conflict" if conflict is None else f"must be the only record at {name}",
+        "no conflict" if conflict is None else f"must be the only record at {conflict}",
     )
 
 
