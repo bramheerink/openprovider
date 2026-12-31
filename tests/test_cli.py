@@ -5,6 +5,8 @@ import pytest
 from conftest import FakeApi, tld
 
 from openprovider import cli
+from openprovider.cli.output import show_object
+from openprovider.cli.parser import build_parser
 
 
 @pytest.fixture(autouse=True)
@@ -150,7 +152,7 @@ def test_text_field_keeps_a_number_as_text(api: FakeApi) -> None:
 
 def test_options_cannot_be_abbreviated() -> None:
     with pytest.raises(SystemExit):
-        cli.build_parser().parse_args(["delete", "example.com", "--s"])
+        build_parser().parse_args(["delete", "example.com", "--s"])
 
 
 def test_records_that_are_already_right(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
@@ -188,3 +190,29 @@ def test_unknown_extension(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> 
     with pytest.raises(SystemExit):
         cli.main(["search", "s2s", "--tld", "aa", "nosuch"])
     assert "does not sell: nosuch" in capsys.readouterr().err
+
+
+def test_one_thing_as_lines(capsys: pytest.CaptureFixture[str]) -> None:
+    show_object(
+        {
+            "name": "aa",
+            "empty": "",
+            "none": None,
+            "never": "0000-00-00 00:00:00",
+            "price": {"amount": 0, "sold": True},
+            "servers": [{"name": "ns1"}, {"name": "ns2"}],
+            "words": ["one", "two"],
+            "text": "first\nsecond",
+        },
+        as_json=False,
+    )
+    assert capsys.readouterr().out.splitlines() == [
+        "name: aa",
+        "price.amount: 0",
+        "price.sold: true",
+        "servers.1.name: ns1",
+        "servers.2.name: ns2",
+        "words: one",
+        "words: two",
+        "text: first second",
+    ]

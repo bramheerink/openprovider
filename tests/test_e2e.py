@@ -28,7 +28,8 @@ from openprovider import (
     search,
     tlds,
 )
-from openprovider.cli_help import EXAMPLES
+from openprovider.cli.help import EXAMPLES
+from openprovider.cli.parser import EXIT_USAGE, build_parser
 
 ZONE = "/dns/zones/example.com"
 DOMAIN = "/domains/7"
@@ -60,9 +61,10 @@ READS = [
     Read("check s2s.aa", "free"),
     Read("price s2s.aa", "renewal 5.00 EUR"),
     Read("requirements aa", "legal_type (required) Legal type"),
-    Read("tld aa", '"name": "aa"'),
+    Read("tld aa", "name: aa\n"),
     Read("domains", "example.com"),
-    Read("domain example.com", '"comments": "details"'),
+    Read("domain example.com", "comments: details\n"),
+    Read("domain example.com --json", '"comments": "details"'),
     Read("ns example.com", "ns1.example.net 192.0.2.53"),
     Read("privacy example.com", "example.com: off"),
     Read("authcode example.com", "s3cret"),
@@ -70,10 +72,11 @@ READS = [
     Read("dns example.com", "192.0.2.1"),
     Read("nsgroups", "my-group"),
     Read("contacts", "Example BV"),
-    Read("contact XX1", '"handle": "XX1"'),
+    Read("contact XX1", "address.city: Amsterdam\n"),
+    Read("contact XX1 --json", '"handle": "XX1"'),
     Read("verifications", "example.com                         verified"),
     Read("contracts", "signed 2026-01-02"),
-    Read("reseller", '"balance": 12.5'),
+    Read("reseller", "balance: 12.5\n"),
     Read("login", "ok"),
     Read("api customers.get_customer handle=XX1", '"handle": "XX1"'),
     Read("raw GET customers/XX1", '"handle": "XX1"'),
@@ -310,7 +313,7 @@ def test_read(account: FakeApi, case: Read) -> None:
 def test_write(account: FakeApi, case: Write) -> None:
     run_op(*case.arguments.split(), "-n")
     assert account.writes == []
-    assert json.loads(run_op(*case.arguments.split(), "-y")) == {"success": True}
+    assert json.loads(run_op(*case.arguments.split(), "-y", "--json")) == {"success": True}
     assert account.writes == [(case.method, case.path, case.body)]
 
 
@@ -400,7 +403,7 @@ def test_failure_has_exit_status(account: FakeApi) -> None:
 
 
 def test_every_example_is_accepted() -> None:
-    parser = cli.build_parser()
+    parser = build_parser()
     for command, example in EXAMPLES.items():
         program, *arguments = shlex.split(example.partition(" > ")[0])
         assert (program, arguments[0]) == ("op", command)
@@ -416,15 +419,13 @@ def test_help_explains_format_and_gives_an_example() -> None:
 def test_wrong_arguments_show_how_it_should_be() -> None:
     with pytest.raises(subprocess.CalledProcessError) as e:
         run_op("register", "example.li")
-    assert e.value.returncode == cli.EXIT_USAGE
+    assert e.value.returncode == EXIT_USAGE
     assert "required: --owner" in e.value.stderr
     assert EXAMPLES["register"] in e.value.stderr
 
 
 def test_every_command_has_a_case() -> None:
-    [commands] = [
-        a for a in cli.build_parser()._actions if isinstance(a, argparse._SubParsersAction)
-    ]
+    [commands] = [a for a in build_parser()._actions if isinstance(a, argparse._SubParsersAction)]
     tested = {arguments.split()[0] for arguments in CASES}
     assert set(commands.choices) == tested
 

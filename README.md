@@ -134,6 +134,17 @@ run fails when it is not signed yet; `op contracts` lists them all.
 
 Openprovider can still refuse for reasons its API does not tell beforehand.
 
+### Output
+
+Lists are tables. Commands that show one thing print a `name: value` line for each field
+that has a value, with a dot for nested ones. `op api` and `op raw` always print JSON.
+
+```console
+$ op contact XX123456-NL | grep '^address'
+address.street: Dam
+address.city: Amsterdam
+```
+
 ### In scripts
 
 `--json` gives JSON on standard output; messages go to standard error, and any

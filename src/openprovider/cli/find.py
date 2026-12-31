@@ -1,0 +1,128 @@
+"""Commands to find a domain, and to see what an extension costs and asks for."""
+
+import argparse
+import sys
+from collections.abc import Sequence
+from dataclasses import asdict
+
+from .. import additional_data, domains, tlds
+from ..client import Client
+from ..search import Criteria, search
+from .output import show_json, show_object
+from .stdin import words
+
+
+def cmd_search(client: Client, args: argparse.Namespace) -> None:
+    criteria = Criteria(
+        tlds=tuple(t.lstrip(".").lower() for t in args.tld),
+        max_tld_length=None if args.tld else args.max_tld_length,
+        max_renew=args.max_renew,
+        max_first_year=args.max_first_year,
+        include_premium=args.premium,
+    )
+    offers = search(client, words(args.patterns), criteria, args.max_checks, refresh=args.refresh)
+    if args.json:
+        return show_json(
+            [
+                {
+                    "domain": str(o.name),
+                    "first_year": str(o.first_year.amount),
+                    "renew": str(o.renew.amount) if o.renew else None,
+                    "currency": o.first_year.currency,
+                    "min_years": o.tld.min_years,
+                    "is_premium": o.is_premium,
+                    "restrictions": o.tld.restrictions,
+                }
+                for o in offers
+            ]
+        )
+    if offers:
+        print(f"{'DOMAIN':25} {'RENEWAL/YR':>14} {'FIRST YEAR':>14}")
+    for o in offers:
+        notes = ["premium"] if o.is_premium else []
+        if o.tld.min_years > 1:
+            notes.append(f"min. {o.tld.min_years} years")
+        renewal = o.renew or "unknown"
+        print(f"{o.name!s:25} {renewal!s:>14} {o.first_year!s:>14}  {', '.join(notes)}".rstrip())
+    restricted = {o.tld.name: o.tld.restrictions for o in offers if o.tld.restrictions}
+    if restricted:
+        print("\nConditions:")
+    for name, restrictions in restricted.items():
+        print(f"  .{name}: {' '.join(restrictions)}")
+    print(f"{len(offers)} free, prices excluding VAT", file=sys.stderr)
+
+
+def cmd_check(client: Client, args: argparse.Namespace) -> None:
+    wanted = [domains.parse_domain(d) for d in words(args.domains)]
+    rows = domains.check_domain(client, wanted)
+    unanswered = set(wanted) - {a.name for a in rows}
+    for name in sorted(unanswered, key=str):
+        print(f"no answer about {name}", file=sys.stderr)
+    if args.json:
+        return show_json(
+            [
+                {
+                    "domain": str(a.name),
+                    "status": a.status,
+                    "price": str(a.price.amount) if a.price else None,
+                    "currency": a.price.currency if a.price else None,
+                    "is_premium": a.is_premium,
+                    "reason": a.reason,
+                }
+                for a in rows
+            ]
+        )
+    for a in rows:
+        premium = "premium " if a.is_premium else ""
+        print(f"{a.name!s:35} {a.status:10} {a.price or ''!s:>12}  {premium}{a.reason}")
+
+
+def describe_quote(domain: str, quote: domains.Quote) -> str:
+    premium = "  (premium)" if quote.is_premium else ""
+    return f"{domain}: renewal {quote.renew} a year, first year {quote.register}{premium}"
+
+
+def cmd_price(client: Client, args: argparse.Namespace) -> None:
+    quotes = {d: domains.get_quote(client, d) for d in words(args.domains)}
+    if args.json:
+        return show_json(
+            [
+                {
+                    "domain": domain,
+                    "renew": str(q.renew.amount),
+                    "first_year": str(q.register.amount),
+                    "currency": q.renew.currency,
+                    "is_premium": q.is_premium,
+                }
+                for domain, q in quotes.items()
+            ]
+        )
+    for domain, quote in quotes.items():
+        print(describe_quote(domain, quote))
+
+
+def cmd_tld(client: Client, args: argparse.Namespace) -> None:
+    show_object(tlds.get_tld(client, args.tld), as_json=args.json)
+
+
+def show_requirements(title: str, found: Sequence[additional_data.Specification]) -> None:
+    print(f"{title}:" if found else f"{title}: nothing extra")
+    for r in found:
+        note = "required" if r.required else "optional"
+        print(f"  {r.name} ({note}) {r.description}".rstrip())
+        for value, meaning in r.options.items():
+            print(f"    {value}" + (f": {meaning}" if meaning != value else ""))
+
+
+def cmd_requirements(client: Client, args: argparse.Namespace) -> None:
+    for_domain = additional_data.get_additional_data(client, args.tld, args.operation)
+    for_owner = additional_data.get_customer_additional_data(client, args.tld)
+    if args.json:
+        return show_json(
+            {
+                "domain": [asdict(r) for r in for_domain],
+                "owner": [asdict(r) for r in for_owner],
+            }
+        )
+    show_requirements("With the domain (--data)", for_domain)
+    show_requirements("On the owner's contact handle", for_owner)
