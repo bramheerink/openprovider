@@ -76,9 +76,11 @@ class Client:
         path: str,
         params: Mapping[str, object] | None = None,
         body: Mapping[str, object] | None = None,
+        *,
+        timeout: float = TIMEOUT_SECONDS,
     ) -> JsonObject:
         """Call the API and return "data" from the response, which must be an object."""
-        data = self.call(method, path, params, body)
+        data = self.call(method, path, params, body, timeout=timeout)
         return {} if data is None else as_object(data)
 
     def call(
@@ -87,14 +89,20 @@ class Client:
         path: str,
         params: Mapping[str, object] | None = None,
         body: Mapping[str, object] | None = None,
+        *,
+        timeout: float = TIMEOUT_SECONDS,
     ) -> object:
-        """Call the API and return "data" from the response as is; logs in when needed."""
+        """Call the API and return "data" from the response as is; logs in when needed.
+
+        timeout is how many seconds to wait for the answer. Logging in does not count.
+        """
         _validate.api_path(path)
+        _validate.timeout(timeout)
         token = self._get_token()
-        status, response = self._send(method, path, params, body, token)
+        status, response = self._send(method, path, params, body, token, timeout)
         if status == HTTPStatus.UNAUTHORIZED or response.get("code") == CODE_NOT_AUTHENTICATED:
             token = self._get_token(rejected=token)
-            status, response = self._send(method, path, params, body, token)
+            status, response = self._send(method, path, params, body, token, timeout)
         code = get_int(response, "code", 0)
         if status >= HTTPStatus.BAD_REQUEST or code != 0:
             raise ApiError(status, code, get_str(response, "desc") or str(response))
@@ -193,6 +201,7 @@ class Client:
         params: Mapping[str, object] | None = None,
         body: Mapping[str, object] | None = None,
         token: str | None = None,
+        timeout: float = TIMEOUT_SECONDS,
     ) -> tuple[int, JsonObject]:
         url = f"{self.config.api_url.rstrip('/')}/{path.lstrip('/')}"
         if params:
@@ -204,7 +213,7 @@ class Client:
         if token:
             request.add_header("Authorization", f"Bearer {token}")
         try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as r:
+            with urllib.request.urlopen(request, timeout=timeout) as r:
                 status, raw = r.status, r.read()
         except urllib.error.HTTPError as e:
             with e:

@@ -8,14 +8,14 @@ from typing import Final
 
 from . import _validate, api, operations
 from ._json import JsonObject, get_int, get_object, get_objects, get_str
-from .client import Change, Client
+from .client import TIMEOUT_SECONDS, Change, Client
 from .errors import (
     ApiError,
     AuthenticationError,
     InvalidInputError,
-    NoAnswerError,
     NotFoundError,
     OpenproviderError,
+    TransportError,
     UnexpectedResponseError,
 )
 from .money import Price, parse_price
@@ -131,22 +131,25 @@ def get_auth_code(client: Client, domain: str) -> JsonObject:
     return client.get(f"domains/{get_domain(client, domain).id}/authcode")
 
 
-def check_domain(client: Client, domains: Iterable[DomainName]) -> list[Availability]:
+def check_domain(
+    client: Client, domains: Iterable[DomainName], *, timeout: float = TIMEOUT_SECONDS
+) -> list[Availability]:
     """Availability and price, in the order given.
 
-    A name the API gives no answer about gets the status "unknown". Only when that goes
-    for every name, this raises the error.
+    A name the API gives no answer about within timeout seconds gets the status "unknown".
+    Only when that goes for every name, this raises the error.
     """
+    _validate.timeout(timeout)
     errors: list[OpenproviderError] = []
 
     def check(name: DomainName) -> Availability:
         body = {"domains": [name.as_json()], "with_price": True}
         try:
-            data = client.request("POST", "domains/check", body=body)
+            data = client.request("POST", "domains/check", body=body, timeout=timeout)
             [result] = get_objects(data, "results")
         except AuthenticationError:
             raise
-        except (ApiError, NoAnswerError) as e:
+        except (ApiError, TransportError) as e:
             errors.append(e)
             return Availability(name, STATUS_UNKNOWN, str(e), None, is_premium=False)
         except ValueError:

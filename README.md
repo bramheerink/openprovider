@@ -162,7 +162,9 @@ failure exits with a non-zero status. `check`, `price` and `search` read names f
 standard input when you pass `-`.
 
 Some registries are slow or do not answer. `search` then shows what it did find and names
-the rest on standard error; `check` gives those the status `unknown`.
+the rest on standard error; `check` gives those the status `unknown`. You decide how long to
+wait for each name: `--timeout 15` skips those without an answer after 15 seconds. The
+default is 60. Quite a few registries need 10 to 13 seconds, so a lower limit misses some.
 
 ```sh
 openprovider domains --json > domains.json                     # everything about all domains
@@ -208,6 +210,25 @@ from openprovider import Client, api
 client = Client()
 orders = api.ssl.list_orders(client, status="ACT")  # all pages
 client.apply(api.customers.update_customer("XX123456-NL", vat="NL123456789B01"))
+```
+
+Every function waits for its answer. To keep your application responsive, call it in
+another thread; one `Client` can be shared by all of them. `timeout` limits the wait per
+name:
+
+```python
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+
+names = [domains.parse_domain("example.li"), domains.parse_domain("example.eu")]
+
+# With threads: show() gets the finished future, and with it the result or the error.
+pool = ThreadPoolExecutor()
+future = pool.submit(domains.check_domain, client, names, timeout=15)
+future.add_done_callback(show)
+
+# With asyncio:
+found = await asyncio.to_thread(domains.check_domain, client, names, timeout=15)
 ```
 
 Every error derives from `openprovider.OpenproviderError`. The package is typed.

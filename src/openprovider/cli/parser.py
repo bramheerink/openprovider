@@ -8,7 +8,7 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import Final, NoReturn
 
 from .. import dns
-from ..client import Client
+from ..client import TIMEOUT_SECONDS, Client
 from ..search import MAX_CHECKS
 from . import account, domain, find, login, zone
 from .help import ARGUMENTS, EXAMPLES
@@ -130,9 +130,11 @@ def add_find_commands(command: AddCommand) -> None:
         default=MAX_CHECKS,
         help="refuse searches that check more domains (default: %(default)s)",
     )
+    add_timeout(p)
 
     p = command("check", find.cmd_check, "availability and registration price")
     p.add_argument("domains", nargs="+", help="domain names; - reads them from stdin")
+    add_timeout(p)
     p = command("price", find.cmd_price, "live first-year and renewal price of exact names")
     p.add_argument("domains", nargs="+", help="domain names; - reads them from stdin")
     p = command("tld", find.cmd_tld, "extension details and prices")
@@ -311,6 +313,16 @@ def add_contact_details(parser: argparse.ArgumentParser, required: bool) -> None
     parser.add_argument("--vat", help="VAT number")
     parser.add_argument("--registration-number", help="number in the company register")
     parser.add_argument("--comments")
+
+
+def add_timeout(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=TIMEOUT_SECONDS,
+        metavar="SECONDS",
+        help="skip a name when there is no answer after this long (default: %(default)s)",
+    )
 
 
 def add_max_renew(parser: argparse.ArgumentParser) -> None:

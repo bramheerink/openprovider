@@ -20,7 +20,14 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
         max_first_year=args.max_first_year,
         include_premium=args.premium,
     )
-    offers = search(client, words(args.patterns), criteria, args.max_checks, refresh=args.refresh)
+    offers = search(
+        client,
+        words(args.patterns),
+        criteria,
+        args.max_checks,
+        refresh=args.refresh,
+        timeout=args.timeout,
+    )
     if args.json:
         return show_json(
             [
@@ -54,7 +61,7 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_check(client: Client, args: argparse.Namespace) -> None:
     wanted = [domains.parse_domain(d) for d in words(args.domains)]
-    rows = domains.check_domain(client, wanted)
+    rows = domains.check_domain(client, wanted, timeout=args.timeout)
     if args.json:
         return show_json(
             [

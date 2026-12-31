@@ -97,6 +97,16 @@ def test_check_output(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out.split() == ["s2s.aa", "free", "5.00", "EUR"]
 
 
+def test_check_with_timeout(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    api.slow = {"slow.aa"}
+    cli.main(["check", "s2s.aa", "slow.aa", "--timeout", "0.5"])
+    assert [line.split()[:2] for line in capsys.readouterr().out.splitlines()] == [
+        ["s2s.aa", "free"],
+        ["slow.aa", "unknown"],
+    ]
+
+
 def test_options_given_more_than_once_add_up(api: FakeApi) -> None:
     api.tlds = [tld("aa", 5, 5)]
     api.objects["/domains/additional-data"] = [{"name": "legal_type"}, {"name": "trademark"}]

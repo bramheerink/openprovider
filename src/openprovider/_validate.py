@@ -14,6 +14,7 @@ from .errors import InvalidInputError
 
 MAX_YEARS: Final = 10  # the limit of every registry
 MAX_PRIORITY: Final = 2**16 - 1
+MAX_TIMEOUT_SECONDS: Final = 3600
 MAX_TTL: Final = 2**31 - 1
 MAX_NAME_LENGTH: Final = 253
 LABEL: Final = re.compile(r"(?!-)[a-z0-9-]{1,63}(?<!-)")
@@ -48,6 +49,14 @@ def host_name(text: str) -> str:
     if len(labels) < 2 or labels[-1].isdigit() or not all(map(RECORD_LABEL.fullmatch, labels)):
         raise InvalidInputError(f"not a full host name, as in mail.example.com: {text!r}")
     return name
+
+
+def timeout(seconds: float) -> float:
+    if not 0 < seconds <= MAX_TIMEOUT_SECONDS:
+        raise InvalidInputError(
+            f"a timeout is more than 0 and at most {MAX_TIMEOUT_SECONDS} seconds: {seconds}"
+        )
+    return seconds
 
 
 def to_ascii(text: str, what: str = "name") -> str:

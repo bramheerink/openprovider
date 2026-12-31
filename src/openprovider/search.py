@@ -9,7 +9,7 @@ from itertools import product
 from typing import Final
 
 from . import _validate
-from .client import Client
+from .client import TIMEOUT_SECONDS, Client
 from .domains import DomainName, check_domain, parse_domain
 from .errors import InvalidInputError
 from .money import Price
@@ -85,13 +85,15 @@ def search(
     max_checks: int = MAX_CHECKS,
     *,
     refresh: bool = False,
+    timeout: float = TIMEOUT_SECONDS,
 ) -> list[Offer]:
     """Free domains that meet the criteria, cheapest renewal first.
 
     Extensions are filtered on price before any availability check. Renewal prices can
     be a day old unless refresh is set; availability and first-year prices are live.
-    Names the API gave no answer about are logged as a warning.
+    Names the API gave no answer about within timeout seconds are logged as a warning.
     """
+    _validate.timeout(timeout)
     names = list(dict.fromkeys(n for p in patterns for n in expand(p, max_checks)))
     listed = list_tlds(client, criteria.tlds, refresh=refresh)
     unknown = set(criteria.tlds) - {t.name for t in listed}
@@ -104,7 +106,8 @@ def search(
             f"{len(names)} names x {len(tlds)} extensions = {count} checks, "
             f"at most {max_checks} allowed; narrow the search"
         )
-    checked = check_domain(client, (parse_domain(f"{n}.{t}") for t in tlds for n in names))
+    wanted = (parse_domain(f"{n}.{t}") for t in tlds for n in names)
+    checked = check_domain(client, wanted, timeout=timeout)
     unknown_names = [str(a.name) for a in checked if a.is_unknown]
     if unknown_names:
         log.warning("no answer about %d: %s", len(unknown_names), " ".join(unknown_names))

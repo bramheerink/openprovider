@@ -40,6 +40,8 @@ class FakeApi:
     page_limit: int = 500
     hang_up: bool = False
     unanswered: set[str] = field(default_factory=set)
+    slow: set[str] = field(default_factory=set)
+    wake_up: threading.Event = field(default_factory=threading.Event)
 
     def handle(
         self, method: str, path: str, query: dict[str, list[str]], body: object, token: str
@@ -98,6 +100,9 @@ class FakeApi:
             name = f"{d['name']}.{d['extension']}"
             if name in self.unanswered:
                 raise ConnectionResetError
+            if name in self.slow:
+                self.wake_up.wait(10)
+                raise ConnectionResetError
             result: dict[str, object] = {
                 "domain": name,
                 "status": "active" if name in self.taken else "free",
@@ -147,6 +152,7 @@ def api() -> Iterator[FakeApi]:
     thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
     thread.start()
     yield fake
+    fake.wake_up.set()
     server.shutdown()
     thread.join()
     server.server_close()

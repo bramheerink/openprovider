@@ -30,7 +30,15 @@ class RecordingClient(Client):
     def __init__(self) -> None:
         self.requests: list[tuple[str, str, object, object]] = []
 
-    def call(self, method: str, path: str, params: object = None, body: object = None) -> object:
+    def call(
+        self,
+        method: str,
+        path: str,
+        params: object = None,
+        body: object = None,
+        *,
+        timeout: float = 60,
+    ) -> object:
         self.requests.append((method, path, params, body))
         return None
 
@@ -114,7 +122,13 @@ def test_invalid_values() -> None:
 def test_list_and_object_results() -> None:
     class Answering(RecordingClient):
         def call(
-            self, method: str, path: str, params: object = None, body: object = None
+            self,
+            method: str,
+            path: str,
+            params: object = None,
+            body: object = None,
+            *,
+            timeout: float = 60,
         ) -> object:
             return answer
 

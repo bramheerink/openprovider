@@ -1,9 +1,10 @@
+import time
 from decimal import Decimal
 
 import pytest
 from conftest import FakeApi, tld
 
-from openprovider import Client, NoAnswerError
+from openprovider import Client, InvalidInputError, NoAnswerError
 from openprovider.domains import check_domain, parse_domain
 from openprovider.search import Criteria, TooManyChecksError, expand, search
 from openprovider.tlds import list_tlds
@@ -64,6 +65,27 @@ def test_one_name_without_answer(
     assert "no answer about 1: s2s.bb" in caplog.text
     checked = check_domain(client, [parse_domain("s2s.aa"), parse_domain("s2s.bb")])
     assert [(a.status, a.is_unknown) for a in checked] == [("free", False), ("unknown", True)]
+
+
+def test_slow_name_is_skipped_after_the_timeout(
+    api: FakeApi, client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    api.tlds = [tld("aa", 5, 5), tld("bb", 5, 5)]
+    api.slow = {"s2s.bb"}
+    started = time.monotonic()
+    offers = search(client, ["s2s"], Criteria(), timeout=0.5)
+    assert time.monotonic() - started < 5
+    assert [str(o.name) for o in offers] == ["s2s.aa"]
+    assert "no answer about 1: s2s.bb" in caplog.text
+
+
+@pytest.mark.parametrize("timeout", [0, -1, float("nan"), float("inf"), 3601])
+def test_impossible_timeout(api: FakeApi, client: Client, timeout: float) -> None:
+    with pytest.raises(InvalidInputError, match="timeout"):
+        search(client, ["s2s"], Criteria(), timeout=timeout)
+    with pytest.raises(InvalidInputError, match="timeout"):
+        check_domain(client, [parse_domain("s2s.aa")], timeout=timeout)
+    assert api.logins == 0
 
 
 def test_no_answer_at_all(api: FakeApi, client: Client) -> None:
