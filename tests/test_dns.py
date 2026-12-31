@@ -86,6 +86,26 @@ def test_find_host_in_another_spelling(api: FakeApi, client: Client) -> None:
     assert [r.raw for r in dns.find_records(client, "example.com", "MX", "@", "MX.Test.")] == [MX]
 
 
+def test_srv_host_in_another_spelling() -> None:
+    record = dns.make_record("example.com", "SRV", "_a._tcp", "5 80 Sip.Example.com.", priority=1)
+    assert record.value == "5 80 sip.example.com"
+    assert record.has_value("5 80 SIP.example.com.")
+    assert not record.has_value("5 81 sip.example.com")
+    none = dns.make_record("example.com", "SRV", "_a._tcp", "0 0 .", priority=0)
+    assert none.value == "0 0 ."
+
+
+@pytest.mark.parametrize("value", ["k" * 600, '"v=spf1 -all"', '"part one" "part two"', 'say "hi"'])
+def test_text_is_sent_as_given(value: str) -> None:
+    assert dns.make_record("example.com", "TXT", "@", value).value == value
+
+
+@pytest.mark.parametrize("value", ['"v=spf1 -all', 'v=spf1 -all"', '"a" "b', '"'])
+def test_text_with_a_missing_quote(value: str) -> None:
+    with pytest.raises(InvalidInputError, match="quote is missing"):
+        dns.make_record("example.com", "TXT", "@", value)
+
+
 def test_find_ipv6_address_in_another_spelling(api: FakeApi, client: Client) -> None:
     api.records = [{"type": "AAAA", "name": "www.example.com", "value": "2001:db8::1"}]
     assert len(dns.find_records(client, "example.com", "AAAA", "www", "2001:DB8:0::1")) == 1
