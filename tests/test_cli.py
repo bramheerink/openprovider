@@ -415,3 +415,13 @@ def test_yes_does_not_renew_a_premium_name(
     assert api.writes == []
     cli.main(["-y", "renew", "s2s.aa", "--accept-premium", "8"])
     assert len(api.writes) == 1
+
+
+@pytest.mark.parametrize("patterns", [["a", "b"], ["??"]])
+def test_too_many_checks_names_the_option(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], patterns: list[str]
+) -> None:
+    api.tlds = [tld("aa", 1, 1)]
+    with pytest.raises(SystemExit):
+        cli.main(["search", *patterns, "--max-checks", "1"])
+    assert "or allow more with --max-checks" in capsys.readouterr().err

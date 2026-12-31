@@ -73,7 +73,9 @@ def expand(pattern: str, max_names: int = MAX_CHECKS) -> list[str]:
     for c in choices:
         count *= len(c)
     if count > max_names:
-        raise TooManyChecksError(f"{pattern!r} matches {count} names, at most {max_names} allowed")
+        raise TooManyChecksError(
+            f"{pattern!r} matches {count} names, at most {max_names} allowed; narrow the search"
+        )
     return ["".join(p) for p in product(*choices)]
 
 

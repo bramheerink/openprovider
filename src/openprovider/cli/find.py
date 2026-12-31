@@ -9,7 +9,7 @@ from typing import Final
 from .. import additional_data, domains, tlds
 from ..client import Client
 from ..errors import InvalidInputError
-from ..search import Criteria, Offer, Progress, search
+from ..search import Criteria, Offer, Progress, TooManyChecksError, search
 from .domain import register, settings
 from .output import show_json, show_object
 from .stdin import ask, is_yes, words
@@ -61,15 +61,18 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
         max_first_year=args.max_first_year,
         include_premium=args.premium,
     )
-    offers = search(
-        client,
-        words(args.patterns),
-        criteria,
-        args.max_checks,
-        refresh=args.refresh,
-        timeout=args.timeout,
-        on_progress=show_progress if sys.stderr.isatty() else None,
-    )
+    try:
+        offers = search(
+            client,
+            words(args.patterns),
+            criteria,
+            args.max_checks,
+            refresh=args.refresh,
+            timeout=args.timeout,
+            on_progress=show_progress if sys.stderr.isatty() else None,
+        )
+    except TooManyChecksError as e:
+        raise ValueError(f"{e}, or allow more with --max-checks") from e
     if args.json:
         return show_json(
             [
