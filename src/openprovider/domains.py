@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from ipaddress import IPv4Address, IPv6Address
 from itertools import batched
@@ -17,6 +17,7 @@ from .errors import (
     InvalidInputError,
     NotFoundError,
     OpenproviderError,
+    PremiumNameError,
     TransportError,
     UnexpectedResponseError,
 )
@@ -332,8 +333,16 @@ def set_private_whois(domain: Domain, enabled: bool) -> Change:
     return update_domain(domain, {"is_private_whois_enabled": enabled})
 
 
-def renew_domain(domain: Domain, years: int = 1) -> Change:
-    return Change("POST", f"domains/{domain.id}/renew", {"period": _validate.years(years)})
+def renew_domain(
+    domain: Domain, years: int = 1, *, accept_premium_fee: Decimal | None = None
+) -> Change:
+    """accept_premium_fee is needed for a premium name: the price for all years together."""
+    return Change(
+        "POST",
+        f"domains/{domain.id}/renew",
+        {"period": _validate.years(years)},
+        check=_premium_check(str(domain.name), "renew", accept_premium_fee, years),
+    )
 
 
 def delete_domain(domain: Domain, *, skip_quarantine: bool = False, force: bool = False) -> Change:
@@ -347,9 +356,26 @@ def delete_domain(domain: Domain, *, skip_quarantine: bool = False, force: bool 
     )
 
 
-def restore_domain(domain: Domain) -> Change:
+def restore_domain(domain: Domain, *, accept_premium_fee: Decimal | None = None) -> Change:
     """Take back a deleted domain. This often costs far more than a renewal."""
-    return api.domains.restore_domain(domain.id)
+    check = _premium_check(str(domain.name), "restore", accept_premium_fee)
+    return replace(api.domains.restore_domain(domain.id), check=check)
+
+
+def _premium_check(
+    domain: str, operation: str, accepted: Decimal | None, years: int = 1
+) -> Callable[[Client], None]:
+    """Stops a change for a premium name, unless exactly its price was accepted."""
+
+    def check(client: Client) -> None:
+        price, is_premium = get_price(client, domain, operation, years)
+        if is_premium and price.amount != accepted:
+            raise PremiumNameError(
+                f"{domain} is a premium name: {price} to {operation}. "
+                "Nothing sent; agree to exactly that price first"
+            )
+
+    return check
 
 
 def try_again_last_operation(domain: Domain, auth_code: str | None = None) -> Change:
@@ -438,7 +464,10 @@ class Settings:
 def create_domain(domain: str, settings: Settings, years: int = 1) -> Change:
     name = parse_domain(domain).as_json()
     return Change(
-        "POST", "domains", {"domain": name, "period": _validate.years(years), **settings.as_json()}
+        "POST",
+        "domains",
+        {"domain": name, "period": _validate.years(years), **settings.as_json()},
+        check=_premium_check(domain, "create", settings.accept_premium_fee),
     )
 
 
@@ -451,7 +480,8 @@ def transfer_domain(domain: str, settings: Settings, auth_code: str) -> Change:
     body = {"domain": parse_domain(domain).as_json(), "auth_code": auth_code, **settings.as_json()}
     if not settings.nameservers and not settings.ns_group:
         body["import_nameservers_from_registry"] = True
-    return Change("POST", "domains/transfer", body)
+    check = _premium_check(domain, "transfer", settings.accept_premium_fee)
+    return Change("POST", "domains/transfer", body, check=check)
 
 
 def trade_domain(domain: Domain, settings: Settings, auth_code: str | None = None) -> Change:

@@ -18,6 +18,7 @@ from .errors import (
     NoAnswerError,
     NotFoundError,
     OpenproviderError,
+    PremiumNameError,
     TransportError,
     UnexpectedResponseError,
 )
@@ -35,6 +36,7 @@ __all__ = [
     "NoAnswerError",
     "NotFoundError",
     "OpenproviderError",
+    "PremiumNameError",
     "Price",
     "TransportError",
     "UnexpectedResponseError",

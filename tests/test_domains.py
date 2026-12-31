@@ -1,9 +1,11 @@
+from collections.abc import Callable
 from dataclasses import replace
+from decimal import Decimal
 
 import pytest
-from conftest import FakeApi
+from conftest import FakeApi, tld
 
-from openprovider import Client, NotFoundError, domains
+from openprovider import Change, Client, NotFoundError, PremiumNameError, domains
 from openprovider.domains import DomainName, Settings
 
 OWNER_ONLY = {
@@ -121,3 +123,37 @@ def test_trade_keeps_what_is_not_given(example: domains.Domain) -> None:
         "tech_handle": "XX4",
         "autorenew": "on",
     }
+
+
+@pytest.mark.parametrize(
+    ("change", "price"),
+    [
+        (lambda d, fee: domains.create_domain(str(d.name), _agree(fee)), 5),
+        (lambda d, fee: domains.transfer_domain(str(d.name), _agree(fee), "c0de"), 5),
+        (lambda d, fee: domains.renew_domain(d, 2, accept_premium_fee=fee), 16),
+        (lambda d, fee: domains.restore_domain(d, accept_premium_fee=fee), 5),
+    ],
+    ids=["register", "transfer", "renew", "restore"],
+)
+def test_premium_name_costs_nothing_until_its_price_is_accepted(
+    api: FakeApi,
+    client: Client,
+    example: domains.Domain,
+    change: Callable[[domains.Domain, Decimal | None], Change],
+    price: int,
+) -> None:
+    api.tlds = [tld("com", 5, 8)]
+    api.premium = {"example.com"}
+    for fee in (None, Decimal(price - 1), Decimal(price + 1)):
+        with pytest.raises(PremiumNameError, match=f"premium name: {price}.00 EUR"):
+            client.apply(change(example, fee))
+    assert api.writes == []
+    client.apply(change(example, Decimal(price)))
+    assert len(api.writes) == 1
+    api.premium = set()
+    client.apply(change(example, None))
+    assert len(api.writes) == 2
+
+
+def _agree(fee: Decimal | None) -> Settings:
+    return Settings(owner="XX1", accept_premium_fee=fee)

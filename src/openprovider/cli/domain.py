@@ -135,9 +135,11 @@ def cmd_lock(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_renew(client: Client, args: argparse.Namespace) -> None:
+    fee = args.accept_premium
     domain = domains.get_domain(client, args.domain)
-    require(preflight.renewal(client, args.domain, args.period))
-    run_change(client, args, domains.renew_domain(domain, args.period), None)
+    require(preflight.renewal(client, args.domain, args.period, accept_premium_fee=fee))
+    change = domains.renew_domain(domain, args.period, accept_premium_fee=fee)
+    run_change(client, args, change, None)
 
 
 def cmd_delete(client: Client, args: argparse.Namespace) -> None:
@@ -148,9 +150,11 @@ def cmd_delete(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_restore(client: Client, args: argparse.Namespace) -> None:
+    fee = args.accept_premium
     domain = domains.get_domain(client, args.domain, deleted=True)
-    require(preflight.restoration(client, args.domain))
-    run_change(client, args, domains.restore_domain(domain), None)
+    require(preflight.restoration(client, args.domain, accept_premium_fee=fee))
+    change = domains.restore_domain(domain, accept_premium_fee=fee)
+    run_change(client, args, change, None)
 
 
 def cmd_retry(client: Client, args: argparse.Namespace) -> None:

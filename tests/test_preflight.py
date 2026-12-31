@@ -99,7 +99,7 @@ def test_cost_includes_vat(balance: str, affordable: bool) -> None:
 
 
 def test_renewal_for_more_years(client: Client) -> None:
-    [check] = preflight.renewal(client, "s2s.aa", 2)
+    [check, _] = preflight.renewal(client, "s2s.aa", 2)
     assert (check.ok, check.detail.partition(",")[0]) == (False, "16.00 EUR excluding VAT")
 
 
@@ -176,7 +176,7 @@ def test_trade_needs_a_domain_in_the_account(api: FakeApi, client: Client) -> No
 
 def test_unknown_balance_does_not_stop_a_purchase(api: FakeApi, client: Client) -> None:
     api.objects["/resellers"] = {}
-    [check] = preflight.renewal(client, "s2s.aa")
+    [check, _] = preflight.renewal(client, "s2s.aa")
     assert (check.ok, check.detail) == (True, "8.00 EUR; balance unknown")
 
 

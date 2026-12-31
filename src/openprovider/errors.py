@@ -9,6 +9,10 @@ class InvalidInputError(OpenproviderError, ValueError):
     """A value given to the library cannot be right. Nothing was sent."""
 
 
+class PremiumNameError(OpenproviderError):
+    """This is a premium name, and its price was not agreed to. Nothing was sent."""
+
+
 class ConfigError(OpenproviderError):
     """Credentials or settings are missing or wrong."""
 

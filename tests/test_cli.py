@@ -52,6 +52,20 @@ def test_search_shows_progress_on_a_terminal(
     assert "free:" not in shown.out
 
 
+def test_yes_does_not_renew_a_premium_name(
+    api: FakeApi, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.tlds = [tld("aa", 5, 8)]
+    api.lists["/domains"] = [{"id": 7, "domain": {"name": "s2s", "extension": "aa"}}]
+    api.premium = {"s2s.aa"}
+    with pytest.raises(SystemExit):
+        cli.main(["-y", "renew", "s2s.aa"])
+    assert "premium: 8.00 EUR must be accepted explicitly" in capsys.readouterr().err
+    assert api.writes == []
+    cli.main(["-y", "renew", "s2s.aa", "--accept-premium", "8"])
+    assert len(api.writes) == 1
+
+
 def test_remove_record_without_ttl(api: FakeApi) -> None:
     cli.main(["-y", "dns-rm", "example.com", "TXT", "@", "hello"])
     records = {"remove": [{"type": "TXT", "value": '"hello"', "name": ""}]}
