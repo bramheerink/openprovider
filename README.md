@@ -161,6 +161,9 @@ address.city: Amsterdam
 failure exits with a non-zero status. `check`, `price` and `search` read names from
 standard input when you pass `-`.
 
+Some registries are slow or do not answer. `search` then shows what it did find and names
+the rest on standard error; `check` gives those the status `unknown`.
+
 ```sh
 openprovider domains --json > domains.json                     # everything about all domains
 openprovider domains --json | jq -r '.[] | select(.autorenew != "on") | .domain | "\(.name).\(.extension)"'

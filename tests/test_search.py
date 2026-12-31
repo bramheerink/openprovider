@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 from conftest import FakeApi, tld
 
-from openprovider import Client
+from openprovider import Client, NoAnswerError
 from openprovider.domains import check_domain, parse_domain
 from openprovider.search import Criteria, TooManyChecksError, expand, search
 from openprovider.tlds import list_tlds
@@ -49,10 +49,28 @@ def test_search_is_bounded(api: FakeApi, client: Client) -> None:
         search(client, ["s#s"], Criteria(), max_checks=19)
 
 
-def test_check_domain_splits_batches_and_keeps_order(api: FakeApi, client: Client) -> None:
+def test_check_domain_keeps_order(api: FakeApi, client: Client) -> None:
     api.tlds = [tld("aa", 5, 5)]
     wanted = [parse_domain(f"n{i}.aa") for i in range(40)]
     assert [a.name for a in check_domain(client, wanted)] == wanted
+
+
+def test_one_name_without_answer(
+    api: FakeApi, client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    api.tlds = [tld("aa", 5, 5), tld("bb", 5, 5), tld("cc", 5, 5)]
+    api.unanswered = {"s2s.bb"}
+    assert names(client, ["s2s"], Criteria()) == ["s2s.aa", "s2s.cc"]
+    assert "no answer about 1: s2s.bb" in caplog.text
+    checked = check_domain(client, [parse_domain("s2s.aa"), parse_domain("s2s.bb")])
+    assert [(a.status, a.is_unknown) for a in checked] == [("free", False), ("unknown", True)]
+
+
+def test_no_answer_at_all(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 5, 5), tld("bb", 5, 5)]
+    api.unanswered = {"s2s.aa", "s2s.bb"}
+    with pytest.raises(NoAnswerError):
+        search(client, ["s2s"], Criteria())
 
 
 def test_price_list_is_cached_until_refresh(api: FakeApi, client: Client) -> None:

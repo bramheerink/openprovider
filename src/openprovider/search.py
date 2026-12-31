@@ -1,5 +1,6 @@
 """Find free domains that are short and stay cheap after the first year."""
 
+import logging
 import string
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -15,6 +16,8 @@ from .money import Price
 from .tlds import Tld, list_tlds
 
 MAX_CHECKS: Final = 1000
+
+log = logging.getLogger("openprovider")
 WILDCARDS: Final = {
     "?": string.ascii_lowercase,
     "#": string.digits,
@@ -87,6 +90,7 @@ def search(
 
     Extensions are filtered on price before any availability check. Renewal prices can
     be a day old unless refresh is set; availability and first-year prices are live.
+    Names the API gave no answer about are logged as a warning.
     """
     names = list(dict.fromkeys(n for p in patterns for n in expand(p, max_checks)))
     listed = list_tlds(client, criteria.tlds, refresh=refresh)
@@ -100,8 +104,12 @@ def search(
             f"{len(names)} names x {len(tlds)} extensions = {count} checks, "
             f"at most {max_checks} allowed; narrow the search"
         )
+    checked = check_domain(client, (parse_domain(f"{n}.{t}") for t in tlds for n in names))
+    unknown_names = [str(a.name) for a in checked if a.is_unknown]
+    if unknown_names:
+        log.warning("no answer about %d: %s", len(unknown_names), " ".join(unknown_names))
     offers = []
-    for a in check_domain(client, (parse_domain(f"{n}.{t}") for t in tlds for n in names)):
+    for a in checked:
         if not a.is_free or a.price is None or (a.is_premium and not criteria.include_premium):
             continue
         tld = tlds[a.name.extension]

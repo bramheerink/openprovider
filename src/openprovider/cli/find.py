@@ -55,9 +55,6 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
 def cmd_check(client: Client, args: argparse.Namespace) -> None:
     wanted = [domains.parse_domain(d) for d in words(args.domains)]
     rows = domains.check_domain(client, wanted)
-    unanswered = set(wanted) - {a.name for a in rows}
-    for name in sorted(unanswered, key=str):
-        print(f"no answer about {name}", file=sys.stderr)
     if args.json:
         return show_json(
             [

@@ -12,8 +12,6 @@ import pytest
 
 from openprovider import Client, Config
 
-BATCH_LIMIT = 15
-
 
 def price(amount: float) -> dict[str, object]:
     return {"reseller": {"price": amount, "currency": "EUR"}}
@@ -41,6 +39,7 @@ class FakeApi:
     owner_data: list[dict[str, object]] = field(default_factory=list)
     page_limit: int = 500
     hang_up: bool = False
+    unanswered: set[str] = field(default_factory=set)
 
     def handle(
         self, method: str, path: str, query: dict[str, list[str]], body: object, token: str
@@ -93,12 +92,12 @@ class FakeApi:
         return 200, {"code": 0, "data": {"results": results, "total": len(rows)}}
 
     def check(self, wanted: list[dict[str, str]]) -> tuple[int, dict[str, object]]:
-        if len(wanted) > BATCH_LIMIT:
-            return 500, {"code": 701, "desc": "The domains limit exceeded."}
         first = {t["name"]: t["prices"]["reseller_price"] for t in self.tlds}  # type: ignore[index]
         results = []
-        for d in reversed(wanted):  # the real API does not keep the order either
+        for d in wanted:
             name = f"{d['name']}.{d['extension']}"
+            if name in self.unanswered:
+                raise ConnectionResetError
             result: dict[str, object] = {
                 "domain": name,
                 "status": "active" if name in self.taken else "free",
@@ -140,7 +139,10 @@ def api() -> Iterator[FakeApi]:
         def log_message(self, format: str, *args: object) -> None:
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    class Server(ThreadingHTTPServer):
+        request_queue_size = 64  # the client opens many connections at once
+
+    server = Server(("127.0.0.1", 0), Handler)
     fake.url = f"http://127.0.0.1:{server.server_port}"
     thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
     thread.start()

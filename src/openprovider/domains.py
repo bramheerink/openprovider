@@ -4,19 +4,27 @@ from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from decimal import Decimal
-from itertools import batched
 from typing import Final
 
 from . import _validate, api, operations
 from ._json import JsonObject, get_int, get_object, get_objects, get_str
-from .client import MAX_PARALLEL_REQUESTS, Change, Client
-from .errors import InvalidInputError, NotFoundError, UnexpectedResponseError
+from .client import Change, Client
+from .errors import (
+    ApiError,
+    AuthenticationError,
+    InvalidInputError,
+    NoAnswerError,
+    NotFoundError,
+    OpenproviderError,
+    UnexpectedResponseError,
+)
 from .money import Price, parse_price
 
-# The API checks a batch one by one, so small parallel batches are fastest. 15 per
-# request works, 20 gives code 701.
-CHECK_BATCH_SIZE: Final = 3
+# Some registries take a minute to answer, so every name gets its own request: a slow one
+# then only holds up itself.
+MAX_PARALLEL_CHECKS: Final = 24
 STATUS_FREE: Final = "free"
+STATUS_UNKNOWN: Final = "unknown"
 AUTORENEW: Final = ("on", "off", "default")
 PRICED_OPERATIONS: Final = ("create", "renew", "transfer", "trade", "restore")
 
@@ -62,6 +70,7 @@ class Domain:
 class Availability:
     name: DomainName
     status: str
+    """As the API gives it, or "unknown" when it gave no answer; reason then says why."""
     reason: str
     price: Price | None
     """Registration price for the shortest period sold, excluding VAT."""
@@ -70,6 +79,10 @@ class Availability:
     @property
     def is_free(self) -> bool:
         return self.status == STATUS_FREE
+
+    @property
+    def is_unknown(self) -> bool:
+        return self.status == STATUS_UNKNOWN
 
 
 def _parse(raw: JsonObject) -> Domain:
@@ -119,18 +132,33 @@ def get_auth_code(client: Client, domain: str) -> JsonObject:
 
 
 def check_domain(client: Client, domains: Iterable[DomainName]) -> list[Availability]:
-    """Availability and price, in the order given. Large lists are split up."""
-    wanted = list(domains)
+    """Availability and price, in the order given.
 
-    def check_batch(batch: Sequence[DomainName]) -> list[Availability]:
-        body = {"domains": [d.as_json() for d in batch], "with_price": True}
-        data = client.request("POST", "domains/check", body=body)
-        return [_parse_availability(r) for r in get_objects(data, "results")]
+    A name the API gives no answer about gets the status "unknown". Only when that goes
+    for every name, this raises the error.
+    """
+    errors: list[OpenproviderError] = []
 
-    with ThreadPoolExecutor(MAX_PARALLEL_REQUESTS) as pool:
-        batches = pool.map(check_batch, batched(wanted, CHECK_BATCH_SIZE))
-        found = {a.name: a for batch in batches for a in batch}
-    return [found[d] for d in dict.fromkeys(wanted) if d in found]
+    def check(name: DomainName) -> Availability:
+        body = {"domains": [name.as_json()], "with_price": True}
+        try:
+            data = client.request("POST", "domains/check", body=body)
+            [result] = get_objects(data, "results")
+        except AuthenticationError:
+            raise
+        except (ApiError, NoAnswerError) as e:
+            errors.append(e)
+            return Availability(name, STATUS_UNKNOWN, str(e), None, is_premium=False)
+        except ValueError:
+            return Availability(name, STATUS_UNKNOWN, "no answer", None, is_premium=False)
+        return _parse_availability(result)
+
+    wanted = list(dict.fromkeys(domains))
+    with ThreadPoolExecutor(MAX_PARALLEL_CHECKS) as pool:
+        found = list(pool.map(check, wanted))
+    if errors and len(errors) == len(wanted):
+        raise errors[0]
+    return found
 
 
 @dataclass(frozen=True)

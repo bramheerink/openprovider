@@ -163,10 +163,10 @@ def _run(*checks: Callable[[], Check]) -> list[Check]:
 
 
 def _status(client: Client, domain: str) -> domains.Availability:
-    found = domains.check_domain(client, [domains.parse_domain(domain)])
-    if not found:
-        raise UnexpectedResponseError(f"no availability for {domain}")
-    return found[0]
+    [found] = domains.check_domain(client, [domains.parse_domain(domain)])
+    if found.is_unknown:
+        raise UnexpectedResponseError(f"no availability for {domain}: {found.reason}")
+    return found
 
 
 def _elsewhere(client: Client, domain: str) -> Check:
