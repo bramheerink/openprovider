@@ -12,6 +12,7 @@ def environment(api: FakeApi, tmp_path: object, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("OP_USERNAME", "user")
     monkeypatch.setenv("OP_PASSWORD", "secret")
     monkeypatch.setenv("OP_API", api.url)
+    api.objects["/domains/additional-data"] = []
     api.records = [
         {"type": "TXT", "name": "example.com", "value": '"hello"', "ttl": 900, "prio": 0},
         {"type": "MX", "name": "example.com", "value": "mx1.test", "ttl": 900, "prio": 10},

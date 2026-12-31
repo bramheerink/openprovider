@@ -65,6 +65,8 @@ The price list takes the API about 20 seconds and is then cached for a day;
 ```sh
 op check example.nl example.eu           # availability + registration price
 op price example.eu                      # live renewal and first-year price
+op requirements ca                       # extra data an extension asks for
+op register example.ca --owner XX123456-NL --data legal_type=CCO
 op register example.eu --owner XX123456-NL --max-renew 10 --ns ns1.example.net
 
 op domains                               # all domains: status, expiry, autorenew, NS

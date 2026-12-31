@@ -16,7 +16,7 @@ from typing import NamedTuple
 import pytest
 from conftest import FakeApi, tld
 
-from openprovider import cli, dns, domains, search, tlds
+from openprovider import cli, dns, domains, requirements, search, tlds
 
 ZONE = "/dns/zones/example.com"
 DOMAIN = "/domains/7"
@@ -47,6 +47,7 @@ READS = [
     Read("search s2s", "s2s.aa"),
     Read("check s2s.aa", "free"),
     Read("price s2s.aa", "renewal 5.00 EUR"),
+    Read("requirements aa", "legal_type (required) Legal type"),
     Read("tld aa", '"name": "aa"'),
     Read("domains", "example.com"),
     Read("domain example.com", '"comments": "details"'),
@@ -65,7 +66,7 @@ READS = [
 
 WRITES = [
     Write(
-        "register s2s.aa --owner XX1 --ns ns1.example.net",
+        "register s2s.aa --owner XX1 --ns ns1.example.net --data legal_type=CCT",
         "POST",
         "/domains",
         {
@@ -73,6 +74,7 @@ WRITES = [
             "period": 1,
             **OWNER,
             "autorenew": "default",
+            "additional_data": {"legal_type": "CCT"},
             "name_servers": [{"name": "ns1.example.net", "seq_nr": 0}],
         },
     ),
@@ -154,6 +156,16 @@ def account(api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fa
         f"{DOMAIN}/authcode": {"auth_code": "s3cret"},
         "/customers/XX1": customer,
         "/resellers": {"balance": 12.5},
+        "/domains/additional-data": [
+            {
+                "name": "legal_type",
+                "description": "Legal type",
+                "required": True,
+                "type": "select",
+                "options": [{"value": "CCT", "description": "Canadian citizen"}],
+            }
+        ],
+        "/domains/additional-data/customers": [],
     }
     return api
 
@@ -252,7 +264,7 @@ def test_commands_use_every_public_library_function(account: FakeApi) -> None:
         sys.setprofile(None)
     unused = [
         f"{module.__name__}.{name}"
-        for module in (dns, domains, search, tlds)
+        for module in (dns, domains, requirements, search, tlds)
         for name, function in public_functions(module)
         if function.__code__ not in called
     ]

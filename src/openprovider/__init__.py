@@ -3,11 +3,10 @@
 Reading functions take a Client. Functions that modify something return a Change,
 which does nothing until you pass it to Client.apply().
 
-The modules dns, domains, search and tlds cover common tasks. The api package has every
-operation of the API.
+The other modules cover common tasks. The api package has every operation of the API.
 """
 
-from . import api, dns, domains, search, tlds
+from . import api, dns, domains, requirements, search, tlds
 from .client import Change, Client
 from .config import Config, load_config
 from .errors import (
@@ -37,6 +36,7 @@ __all__ = [
     "dns",
     "domains",
     "load_config",
+    "requirements",
     "search",
     "tlds",
 ]

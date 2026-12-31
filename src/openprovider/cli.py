@@ -10,11 +10,12 @@ import os
 import sys
 import urllib.parse
 from collections.abc import Callable, Sequence
+from dataclasses import asdict
 from decimal import Decimal, InvalidOperation
 from importlib.metadata import PackageNotFoundError, version
 from typing import Final
 
-from . import dns, domains, operations, tlds
+from . import dns, domains, operations, requirements, tlds
 from ._json import JsonObject, as_object, get_object, get_objects, get_str
 from .client import Change, Client
 from .errors import OpenproviderError
@@ -287,7 +288,35 @@ def cmd_price(client: Client, args: argparse.Namespace) -> None:
         print(describe_quote(domain, quote))
 
 
+def show_requirements(title: str, found: Sequence[requirements.Requirement]) -> None:
+    print(f"{title}:" if found else f"{title}: nothing extra")
+    for r in found:
+        note = "required" if r.required else "optional"
+        print(f"  {r.name} ({note}) {r.description}".rstrip())
+        for value, meaning in r.options.items():
+            print(f"    {value}" + (f": {meaning}" if meaning != value else ""))
+
+
+def cmd_requirements(client: Client, args: argparse.Namespace) -> None:
+    for_domain = requirements.for_domain(client, args.tld, args.operation)
+    for_owner = requirements.for_owner(client, args.tld)
+    if args.json:
+        return show_json(
+            {
+                "domain": [asdict(r) for r in for_domain],
+                "owner": [asdict(r) for r in for_owner],
+            }
+        )
+    show_requirements("With the domain (--data)", for_domain)
+    show_requirements("On the owner's contact handle", for_owner)
+
+
 def cmd_register(client: Client, args: argparse.Namespace) -> None:
+    data = dict(operations.split_value(item) for item in args.data)
+    extension = domains.parse_domain(args.domain).extension
+    problems = requirements.problems(requirements.for_domain(client, extension), data)
+    if problems:
+        raise ValueError(f".{extension}: {'; '.join(problems)}; see op requirements {extension}")
     quote = domains.get_quote(client, args.domain)
     print(describe_quote(args.domain, quote), file=sys.stderr)
     if args.max_renew is not None and quote.renew.amount > args.max_renew:
@@ -302,6 +331,7 @@ def cmd_register(client: Client, args: argparse.Namespace) -> None:
         autorenew=args.autorenew,
         nameservers=args.ns,
         ns_group=args.ns_group,
+        additional_data=data,
     )
     run_change(client, args, change)
 
@@ -453,6 +483,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("domains", nargs="+", help="domain names; - reads them from stdin")
     p = command("tld", cmd_tld, "extension details and prices")
     p.add_argument("tld")
+    p = command("requirements", cmd_requirements, "extra data an extension asks for")
+    p.add_argument("tld")
+    p.add_argument("--operation", default="create", choices=["create", "transfer"])
     p = command("register", cmd_register, "register a domain")
     p.add_argument("domain")
     p.add_argument("--owner", required=True, help="contact handle")
@@ -462,6 +495,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--billing")
     p.add_argument("--period", type=int, default=1, help="years")
     p.add_argument("--autorenew", default="default", choices=["on", "off", "default"])
+    p.add_argument(
+        "--data",
+        nargs="+",
+        default=[],
+        metavar="name=value",
+        help="extra data the extension asks for, see op requirements",
+    )
     p.add_argument("--ns-group")
     p.add_argument("--ns", nargs="+", default=[])
 

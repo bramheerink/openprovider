@@ -1,6 +1,6 @@
 """Domains in the account, and availability of domains that are not."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from itertools import batched
@@ -202,8 +202,12 @@ def register(
     autorenew: str = "default",
     nameservers: Sequence[str] = (),
     ns_group: str | None = None,
+    additional_data: Mapping[str, str] | None = None,
 ) -> Change:
-    """Register a domain. Contacts are handles; those left out are the owner."""
+    """Register a domain. Contacts are handles; those left out are the owner.
+
+    The requirements module tells which additional_data an extension needs.
+    """
     body: JsonObject = {
         "domain": parse_domain(domain).as_json(),
         "period": years,
@@ -213,6 +217,8 @@ def register(
         "billing_handle": billing or owner,
         "autorenew": autorenew,
     }
+    if additional_data:
+        body["additional_data"] = dict(additional_data)
     if ns_group:
         body["ns_group"] = ns_group
     if nameservers:

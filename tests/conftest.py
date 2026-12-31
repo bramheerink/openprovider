@@ -37,7 +37,7 @@ class FakeApi:
     records: list[dict[str, object]] = field(default_factory=list)
     writes: list[tuple[str, str, object]] = field(default_factory=list)
     lists: dict[str, list[dict[str, object]]] = field(default_factory=dict)
-    objects: dict[str, dict[str, object]] = field(default_factory=dict)
+    objects: dict[str, object] = field(default_factory=dict)
     page_limit: int = 500
 
     def handle(
