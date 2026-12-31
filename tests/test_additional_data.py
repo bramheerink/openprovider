@@ -1,11 +1,13 @@
 import pytest
 from conftest import FakeApi
 
-from openprovider import Client, requirements
-from openprovider.requirements import Requirement
+from openprovider import Client, additional_data
+from openprovider.additional_data import Specification
 
-LEGAL_TYPE = Requirement("legal_type", "Legal type", True, {"CCO": "Corporation", "CCT": "Citizen"})
-TRADEMARK = Requirement("trademark", "", False, {})
+LEGAL_TYPE = Specification(
+    "legal_type", "Legal type", True, {"CCO": "Corporation", "CCT": "Citizen"}
+)
+TRADEMARK = Specification("trademark", "", False, {})
 
 
 @pytest.mark.parametrize(
@@ -18,7 +20,7 @@ TRADEMARK = Requirement("trademark", "", False, {})
     ],
 )
 def test_problems(data: dict[str, str], expected: list[str]) -> None:
-    assert requirements.problems([LEGAL_TYPE, TRADEMARK], data) == expected
+    assert additional_data.problems([LEGAL_TYPE, TRADEMARK], data) == expected
 
 
 def test_parsing(api: FakeApi, client: Client) -> None:
@@ -34,4 +36,4 @@ def test_parsing(api: FakeApi, client: Client) -> None:
         },
         {"name": "trademark", "required": False, "type": "text"},
     ]
-    assert requirements.for_domain(client, ".ca") == [LEGAL_TYPE, TRADEMARK]
+    assert additional_data.get_additional_data(client, ".ca") == [LEGAL_TYPE, TRADEMARK]

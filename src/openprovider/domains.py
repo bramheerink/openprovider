@@ -101,16 +101,16 @@ def get_domain(client: Client, domain: str, *, deleted: bool = False) -> Domain:
     raise NotFoundError(f"domain not found in this account: {domain}")
 
 
-def get_details(client: Client, domain: str) -> JsonObject:
+def get_domain_details(client: Client, domain: str) -> JsonObject:
     params = {"with_additional_data": True, "with_registry_statuses": True}
     return client.get(f"domains/{get_domain(client, domain).id}", params)
 
 
-def get_authcode(client: Client, domain: str) -> JsonObject:
+def get_auth_code(client: Client, domain: str) -> JsonObject:
     return client.get(f"domains/{get_domain(client, domain).id}/authcode")
 
 
-def check(client: Client, domains: Iterable[DomainName]) -> list[Availability]:
+def check_domain(client: Client, domains: Iterable[DomainName]) -> list[Availability]:
     """Availability and price, in the order given. Large lists are split up."""
     wanted = list(domains)
 
@@ -174,28 +174,28 @@ def _nameservers(names: Sequence[str]) -> list[JsonObject]:
     return [{"name": n, "seq_nr": i} for i, n in enumerate(names)]
 
 
-def update(domain: Domain, fields: JsonObject) -> Change:
+def update_domain(domain: Domain, fields: JsonObject) -> Change:
     return Change("PUT", f"domains/{domain.id}", fields)
 
 
 def set_nameservers(domain: Domain, nameservers: Sequence[str]) -> Change:
-    return update(domain, {"name_servers": _nameservers(nameservers)})
+    return update_domain(domain, {"name_servers": _nameservers(nameservers)})
 
 
 def set_autorenew(domain: Domain, value: str) -> Change:
     """value is "on", "off" or "default"."""
-    return update(domain, {"autorenew": value})
+    return update_domain(domain, {"autorenew": value})
 
 
 def set_lock(domain: Domain, locked: bool) -> Change:
-    return update(domain, {"is_locked": locked})
+    return update_domain(domain, {"is_locked": locked})
 
 
-def renew(domain: Domain, years: int = 1) -> Change:
+def renew_domain(domain: Domain, years: int = 1) -> Change:
     return Change("POST", f"domains/{domain.id}/renew", {"period": years})
 
 
-def delete(domain: Domain, *, skip_quarantine: bool = False, force: bool = False) -> Change:
+def delete_domain(domain: Domain, *, skip_quarantine: bool = False, force: bool = False) -> Change:
     """Give up a domain.
 
     Most extensions keep it in quarantine for a while, in which you can restore it.
@@ -206,17 +206,17 @@ def delete(domain: Domain, *, skip_quarantine: bool = False, force: bool = False
     )
 
 
-def restore(domain: Domain) -> Change:
+def restore_domain(domain: Domain) -> Change:
     """Take back a deleted domain. This often costs far more than a renewal."""
     return api.domains.restore_domain(domain.id)
 
 
-def retry(domain: Domain, auth_code: str | None = None) -> Change:
+def try_again_last_operation(domain: Domain, auth_code: str | None = None) -> Change:
     """Try the last operation again, after it failed at the registry."""
     return api.domains.try_again_last_operation(domain.id, auth_code=auth_code)
 
 
-def reset_authcode(domain: Domain) -> Change:
+def reset_auth_code(domain: Domain) -> Change:
     return Change("POST", f"domains/{domain.id}/authcode/reset", {})
 
 
@@ -224,7 +224,7 @@ def reset_authcode(domain: Domain) -> Change:
 class Settings:
     """How a domain is set up when it is registered, transferred or traded.
 
-    Contacts are handles; those left out are the owner. The requirements module tells
+    Contacts are handles; those left out are the owner. The additional_data module tells
     which additional_data an extension needs.
     """
 
@@ -260,12 +260,12 @@ class Settings:
         return body
 
 
-def register(domain: str, settings: Settings, years: int = 1) -> Change:
+def create_domain(domain: str, settings: Settings, years: int = 1) -> Change:
     name = parse_domain(domain).as_json()
     return Change("POST", "domains", {"domain": name, "period": years, **settings.as_json()})
 
 
-def transfer(domain: str, settings: Settings, auth_code: str) -> Change:
+def transfer_domain(domain: str, settings: Settings, auth_code: str) -> Change:
     """Move a domain from another registrar to this account.
 
     Without nameservers in the settings the domain keeps the ones it has.
@@ -276,7 +276,7 @@ def transfer(domain: str, settings: Settings, auth_code: str) -> Change:
     return Change("POST", "domains/transfer", body)
 
 
-def trade(domain: str, settings: Settings, auth_code: str | None = None) -> Change:
+def trade_domain(domain: str, settings: Settings, auth_code: str | None = None) -> Change:
     """Change the owner of a domain, for extensions where the registry must do that."""
     body = {"domain": parse_domain(domain).as_json(), **settings.as_json()}
     if auth_code:
@@ -288,6 +288,6 @@ def approve_transfer(domain: Domain) -> Change:
     return api.domains.approve_transfer(domain.id, approve=1)
 
 
-def send_transfer_email(domain: Domain) -> Change:
+def send_foa1(domain: Domain) -> Change:
     """Send the owner the email that asks to confirm the transfer (FOA1) again."""
     return api.domains.send_foa1(domain.id)

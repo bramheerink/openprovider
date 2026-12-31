@@ -13,7 +13,7 @@ from .client import Change, Client
 
 
 @dataclass(frozen=True)
-class Contact:
+class Customer:
     """A contact handle. The full API response is in raw."""
 
     handle: str
@@ -44,10 +44,10 @@ class Details:
     comments: str | None = None
 
 
-def _parse(raw: JsonObject) -> Contact:
+def _parse(raw: JsonObject) -> Customer:
     name = get_object(raw, "name")
     parts = (get_str(name, key) for key in ("first_name", "prefix", "last_name"))
-    return Contact(
+    return Customer(
         handle=get_str(raw, "handle"),
         company=get_str(raw, "company_name"),
         name=" ".join(p for p in parts if p),
@@ -56,21 +56,23 @@ def _parse(raw: JsonObject) -> Contact:
     )
 
 
-def list_contacts(client: Client) -> list[Contact]:
+def list_customers(client: Client) -> list[Customer]:
     return [_parse(r) for r in api.customers.list_customers(client, with_additional_data=True)]
 
 
-def get_contact(client: Client, handle: str) -> Contact:
+def get_customer(client: Client, handle: str) -> Customer:
     return _parse(api.customers.get_customer(client, handle, with_additional_data=True))
 
 
-def create(first_name: str, last_name: str, details: Details, company: str | None = None) -> Change:
+def create_customer(
+    first_name: str, last_name: str, details: Details, company: str | None = None
+) -> Change:
     """Add a contact. Applying the change returns its handle."""
     names = {"name": {"first_name": first_name, "last_name": last_name}, "company_name": company}
     return Change("POST", "customers", given({**names, **_body(details, {})}))
 
 
-def update(contact: Contact, details: Details) -> Change:
+def update_customer(contact: Customer, details: Details) -> Change:
     """Change a contact in place, for every domain that uses it.
 
     The API cannot change the name or company: create a new contact for that.
@@ -78,17 +80,17 @@ def update(contact: Contact, details: Details) -> Change:
     return Change("PUT", f"customers/{contact.handle}", given(_body(details, contact.raw)))
 
 
-def delete(contact: Contact) -> Change:
+def delete_customer(contact: Customer) -> Change:
     """Remove a contact. The API refuses while a domain uses it."""
     return api.customers.delete_customer(contact.handle)
 
 
-def list_email_verifications(client: Client) -> list[JsonObject]:
+def list_domain_email_verifications(client: Client) -> list[JsonObject]:
     """Whether the owner's email address is verified, for each domain that needs it."""
     return api.customers.list_domain_email_verifications(client)
 
 
-def verify_email(email: str) -> Change:
+def restart_email_verification(email: str) -> Change:
     """Send the verification email again."""
     return api.customers.restart_email_verification(email=email)
 

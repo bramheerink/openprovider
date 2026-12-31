@@ -8,7 +8,7 @@ from itertools import product
 from typing import Final
 
 from .client import Client
-from .domains import DomainName, check
+from .domains import DomainName, check_domain
 from .money import Price
 from .tlds import Tld, list_tlds
 
@@ -94,7 +94,7 @@ def search(
             f"at most {max_checks} allowed; narrow the search"
         )
     offers = []
-    for a in check(client, (DomainName(n, t) for t in tlds for n in names)):
+    for a in check_domain(client, (DomainName(n, t) for t in tlds for n in names)):
         if not a.is_free or a.price is None or (a.is_premium and not criteria.include_premium):
             continue
         tld = tlds[a.name.extension]

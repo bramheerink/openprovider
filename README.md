@@ -96,8 +96,8 @@ op dns-rm  example.com TXT _old "value"  # --all removes every match
 
 op api                                   # every operation of the API ...
 op api ssl                               # ... or one section
-op api domains.suggest_names --describe  # its fields
-op api domains.suggest_names name=example limit=5
+op api domains.suggest_name_domain --describe  # its fields
+op api domains.suggest_name_domain name=example limit=5
 op api customers.create_customer - < owner.json
 op raw GET domains -p limit=5            # any path, exactly as you type it
 ```
@@ -154,7 +154,7 @@ for offer in search.search(client, ["s2s"], criteria):
 
 settings = domains.Settings(owner="XX123456-NL", ns_group="mine")
 print(preflight.registration(client, "example.li", settings))  # would it work?
-client.apply(domains.register("example.li", settings))
+client.apply(domains.create_domain("example.li", settings))
 
 # Functions that modify something return a Change. Nothing is sent until you apply it.
 change = dns.add_records("example.com", [dns.make_record("example.com", "A", "www", "192.0.2.1")])
@@ -162,9 +162,14 @@ print(change.method, change.path, change.body)
 client.apply(change)
 ```
 
-The modules `domains`, `dns`, `tlds` and `search` make common tasks easy. The
-`openprovider.api` package has every operation of the API, typed and documented,
-with one module per section:
+The modules `domains`, `dns`, `customers`, `additional_data` and `tlds` make common
+tasks easy, `search` finds domains and `preflight` tells whether a change would work
+and what it costs.
+
+The `openprovider.api` package has every operation of the API, typed and documented,
+with one module per section. Names come straight from the
+[API documentation](https://docs.openprovider.com): `CreateDomain` is
+`create_domain`, in every module.
 
 ```python
 from openprovider import Client, api

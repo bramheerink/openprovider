@@ -61,5 +61,5 @@ def list_tlds(client: Client, names: Sequence[str] = (), *, refresh: bool = Fals
     return [_parse(r) for r in rows]
 
 
-def get_details(client: Client, name: str) -> JsonObject:
+def get_tld(client: Client, name: str) -> JsonObject:
     return client.get(f"tlds/{name.lstrip('.')}", {"with_price": True, "with_restrictions": True})

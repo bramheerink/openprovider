@@ -18,12 +18,12 @@ import pytest
 from conftest import FakeApi, tld
 
 from openprovider import (
+    additional_data,
     cli,
-    contacts,
+    customers,
     dns,
     domains,
     preflight,
-    requirements,
     search,
     tlds,
 )
@@ -387,7 +387,7 @@ def test_commands_use_every_public_library_function(account: FakeApi) -> None:
         threading.setprofile_all_threads(None)
     unused = [
         f"{module.__name__}.{name}"
-        for module in (contacts, dns, domains, preflight, requirements, search, tlds)
+        for module in (additional_data, customers, dns, domains, preflight, search, tlds)
         for name, function in public_functions(module)
         if function.__code__ not in called
     ]

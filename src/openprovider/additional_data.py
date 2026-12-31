@@ -9,7 +9,7 @@ from .client import Client
 
 
 @dataclass(frozen=True)
-class Requirement:
+class Specification:
     name: str
     description: str
     required: bool
@@ -17,8 +17,8 @@ class Requirement:
     """Allowed values with their meaning; empty when any value will do."""
 
 
-def _parse(raw: JsonObject) -> Requirement:
-    return Requirement(
+def _parse(raw: JsonObject) -> Specification:
+    return Specification(
         name=get_str(raw, "name"),
         description=get_str(raw, "description"),
         required=raw.get("required") is True,
@@ -28,7 +28,9 @@ def _parse(raw: JsonObject) -> Requirement:
     )
 
 
-def for_domain(client: Client, extension: str, operation: str = "create") -> list[Requirement]:
+def get_additional_data(
+    client: Client, extension: str, operation: str = "create"
+) -> list[Specification]:
     """What to send with the domain. operation is "create" or "transfer"."""
     found = api.domains.get_additional_data(
         client, domain_extension=extension.lstrip("."), operation=operation
@@ -36,13 +38,13 @@ def for_domain(client: Client, extension: str, operation: str = "create") -> lis
     return [_parse(r) for r in found]
 
 
-def for_owner(client: Client, extension: str) -> list[Requirement]:
+def get_customer_additional_data(client: Client, extension: str) -> list[Specification]:
     """What the owner's contact handle must have."""
     found = api.domains.get_customer_additional_data(client, domain_extension=extension.lstrip("."))
     return [_parse(r) for r in found]
 
 
-def problems(requirements: Sequence[Requirement], data: Mapping[str, str]) -> list[str]:
+def problems(requirements: Sequence[Specification], data: Mapping[str, str]) -> list[str]:
     """Why data does not meet the requirements; empty when it does."""
     result = []
     for r in requirements:

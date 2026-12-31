@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from functools import partial
 
-from . import api, dns, domains, requirements
+from . import additional_data, api, dns, domains
 from ._json import JsonObject, get_str
 from .client import MAX_PARALLEL_REQUESTS, Client
 from .errors import ApiError, NotFoundError, UnexpectedResponseError
@@ -146,7 +146,7 @@ def _run(*checks: Callable[[], Check]) -> list[Check]:
 
 
 def _status(client: Client, domain: str) -> domains.Availability:
-    found = domains.check(client, [domains.parse_domain(domain)])
+    found = domains.check_domain(client, [domains.parse_domain(domain)])
     if not found:
         raise UnexpectedResponseError(f"no availability for {domain}")
     return found[0]
@@ -176,13 +176,13 @@ def _cost(client: Client, domain: str, operation: str, years: int = 1) -> Check:
 def _settings(
     client: Client, domain: str, operation: str, settings: domains.Settings
 ) -> list[Callable[[], Check]]:
-    def additional_data() -> Check:
+    def complete() -> Check:
         extension = domains.parse_domain(domain).extension
-        wanted = requirements.for_domain(client, extension, operation)
-        problems = requirements.problems(wanted, settings.additional_data)
+        wanted = additional_data.get_additional_data(client, extension, operation)
+        problems = additional_data.problems(wanted, settings.additional_data)
         return Check("extra data", not problems, "; ".join(problems) or "complete")
 
-    return [additional_data, *_contacts(client, settings.handles)]
+    return [complete, *_contacts(client, settings.handles)]
 
 
 def _contacts(client: Client, handles: Iterable[str]) -> list[Callable[[], Check]]:

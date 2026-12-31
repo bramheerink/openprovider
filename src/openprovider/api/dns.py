@@ -62,7 +62,7 @@ class ZoneRecordUpdates(TypedDict, total=False):
     update: Sequence[ZoneRecordWithOriginal]
 
 
-def create_domain_token(
+def create_token(
     *,
     domain: str | None = None,
     zone_provider: str | None = None,

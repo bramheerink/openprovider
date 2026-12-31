@@ -498,7 +498,7 @@ def get_price(
     )
 
 
-def suggest_names(
+def suggest_name_domain(
     client: Client,
     *,
     language: str | None = None,

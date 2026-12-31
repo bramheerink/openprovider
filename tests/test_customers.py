@@ -1,9 +1,9 @@
 import pytest
 
-from openprovider import contacts
-from openprovider.contacts import Contact, Details
+from openprovider import customers
+from openprovider.customers import Customer, Details
 
-CURRENT = Contact(
+CURRENT = Customer(
     handle="XX1",
     company="Example BV",
     name="Ann Lee",
@@ -16,13 +16,13 @@ CURRENT = Contact(
 
 
 def test_update_sends_only_what_changes() -> None:
-    change = contacts.update(CURRENT, Details(email="new@example.com"))
+    change = customers.update_customer(CURRENT, Details(email="new@example.com"))
     assert (change.method, change.path) == ("PUT", "customers/XX1")
     assert change.body == {"email": "new@example.com"}
 
 
 def test_update_keeps_the_rest_of_a_nested_object() -> None:
-    change = contacts.update(CURRENT, Details(number="2", registration_number="123"))
+    change = customers.update_customer(CURRENT, Details(number="2", registration_number="123"))
     assert change.body == {
         "address": {"street": "Dam", "number": "2", "city": "Amsterdam", "country": "NL"},
         "additional_data": {
@@ -33,7 +33,7 @@ def test_update_keeps_the_rest_of_a_nested_object() -> None:
 
 
 def test_a_field_can_be_emptied() -> None:
-    assert contacts.update(CURRENT, Details(comments="")).body == {"comments": ""}
+    assert customers.update_customer(CURRENT, Details(comments="")).body == {"comments": ""}
 
 
 @pytest.mark.parametrize(
@@ -45,10 +45,10 @@ def test_a_field_can_be_emptied() -> None:
     ],
 )
 def test_phone(text: str, parts: tuple[str, str, str]) -> None:
-    assert tuple(contacts.parse_phone(text).values()) == parts
+    assert tuple(customers.parse_phone(text).values()) == parts
 
 
 @pytest.mark.parametrize("text", ["0201234567", "+31201234567", "020 1234567", "+31 20 x", ""])
 def test_unclear_phone_is_refused(text: str) -> None:
     with pytest.raises(ValueError, match=r"\+31 20 1234567"):
-        contacts.parse_phone(text)
+        customers.parse_phone(text)

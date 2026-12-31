@@ -32,7 +32,7 @@ class OrderDomain(TypedDict, total=False):
     name: str
 
 
-def list_aliases(client: Client) -> list[JsonObject]:
+def list_alias(client: Client) -> list[JsonObject]:
     """List alias: GET mailcow/alias"""
     return client.list_all("mailcow/alias", given({}))
 
@@ -93,7 +93,7 @@ def delete_alias(id: int) -> Change:
     return Change("DELETE", f"mailcow/alias/{id}", params=given({}))
 
 
-def get_dkim(
+def get_mail_cow_dkim(
     client: Client,
     *,
     domain_name: str | None = None,
@@ -111,7 +111,7 @@ def get_dkim(
     )
 
 
-def create_dkim(
+def create_mail_cow_dkim(
     *,
     dkim_selector: str | None = None,
     domain: DkimDomain | None = None,
@@ -130,7 +130,7 @@ def create_dkim(
     )
 
 
-def delete_dkim(
+def delete_mail_cow_dkim(
     *,
     domain_name: str | None = None,
     domain_extension: str | None = None,
@@ -183,7 +183,7 @@ def delete_domain(
     )
 
 
-def list_domains(client: Client) -> list[JsonObject]:
+def list_domain(client: Client) -> list[JsonObject]:
     """List domain: GET mailcow/domains/list"""
     return client.list_all("mailcow/domains/list", given({}))
 
@@ -260,7 +260,7 @@ def increase_mailbox_quota(
     )
 
 
-def list_orders(
+def list_order(
     client: Client,
     *,
     order_by_id: str | None = None,

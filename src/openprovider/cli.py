@@ -16,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 from importlib.metadata import PackageNotFoundError, version
 from typing import Final
 
-from . import contacts, dns, domains, operations, preflight, requirements, tlds
+from . import additional_data, customers, dns, domains, operations, preflight, tlds
 from ._json import JsonObject, as_object, get_objects, get_str
 from .client import Change, Client
 from .errors import OpenproviderError
@@ -141,7 +141,7 @@ def cmd_api(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_contacts(client: Client, args: argparse.Namespace) -> None:
-    rows = contacts.list_contacts(client)
+    rows = customers.list_customers(client)
     if args.json:
         return show_json([c.raw for c in rows])
     for c in rows:
@@ -149,33 +149,37 @@ def cmd_contacts(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_contact(client: Client, args: argparse.Namespace) -> None:
-    show_json(contacts.get_contact(client, args.handle).raw)
+    show_json(customers.get_customer(client, args.handle).raw)
 
 
-def details(args: argparse.Namespace) -> contacts.Details:
-    return contacts.Details(**{f.name: getattr(args, f.name) for f in fields(contacts.Details)})
+def details(args: argparse.Namespace) -> customers.Details:
+    return customers.Details(**{f.name: getattr(args, f.name) for f in fields(customers.Details)})
 
 
 def cmd_contact_add(client: Client, args: argparse.Namespace) -> None:
-    change = contacts.create(args.first_name, args.last_name, details(args), args.company)
+    change = customers.create_customer(args.first_name, args.last_name, details(args), args.company)
     run_change(client, args, change)
 
 
 def cmd_contact_set(client: Client, args: argparse.Namespace) -> None:
     changed = details(args)
-    if changed == contacts.Details():
+    if changed == customers.Details():
         raise ValueError("nothing to change; see op contact-set --help")
-    run_change(client, args, contacts.update(contacts.get_contact(client, args.handle), changed))
+    run_change(
+        client,
+        args,
+        customers.update_customer(customers.get_customer(client, args.handle), changed),
+    )
 
 
 def cmd_contact_rm(client: Client, args: argparse.Namespace) -> None:
-    contact = contacts.get_contact(client, args.handle)
+    contact = customers.get_customer(client, args.handle)
     print(f"{contact.handle}: {contact.company or contact.name}", file=sys.stderr)
-    run_change(client, args, contacts.delete(contact))
+    run_change(client, args, customers.delete_customer(contact))
 
 
 def cmd_verifications(client: Client, args: argparse.Namespace) -> None:
-    rows = contacts.list_email_verifications(client)
+    rows = customers.list_domain_email_verifications(client)
     if args.json:
         return show_json(rows)
     for r in rows:
@@ -183,7 +187,7 @@ def cmd_verifications(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_verify_email(client: Client, args: argparse.Namespace) -> None:
-    run_change(client, args, contacts.verify_email(args.email))
+    run_change(client, args, customers.restart_email_verification(args.email))
 
 
 # ---------------------------------------------------------------- domains
@@ -202,7 +206,7 @@ def cmd_domains(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_domain(client: Client, args: argparse.Namespace) -> None:
-    show_json(domains.get_details(client, args.domain))
+    show_json(domains.get_domain_details(client, args.domain))
 
 
 def cmd_ns(client: Client, args: argparse.Namespace) -> None:
@@ -226,7 +230,7 @@ def cmd_set(client: Client, args: argparse.Namespace) -> None:
             values[key] = json.loads(value)
         except ValueError:
             values[key] = value  # a plain string
-    run_change(client, args, domains.update(domains.get_domain(client, args.domain), values))
+    run_change(client, args, domains.update_domain(domains.get_domain(client, args.domain), values))
 
 
 def cmd_autorenew(client: Client, args: argparse.Namespace) -> None:
@@ -242,38 +246,38 @@ def cmd_lock(client: Client, args: argparse.Namespace) -> None:
 def cmd_renew(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
     require(preflight.renewal(client, args.domain, args.period))
-    run_change(client, args, domains.renew(domain, args.period), None)
+    run_change(client, args, domains.renew_domain(domain, args.period), None)
 
 
 def cmd_delete(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
     print(f"{domain.name}: paid until {domain.expires}", file=sys.stderr)
-    change = domains.delete(domain, skip_quarantine=args.skip_quarantine, force=args.force)
+    change = domains.delete_domain(domain, skip_quarantine=args.skip_quarantine, force=args.force)
     run_change(client, args, change)
 
 
 def cmd_restore(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain, deleted=True)
     require(preflight.restoration(client, args.domain))
-    run_change(client, args, domains.restore(domain), None)
+    run_change(client, args, domains.restore_domain(domain), None)
 
 
 def cmd_retry(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
     auth_code = None if args.auth_code is None else read_auth_code(args.auth_code)
-    run_change(client, args, domains.retry(domain, auth_code))
+    run_change(client, args, domains.try_again_last_operation(domain, auth_code))
 
 
 def cmd_authcode(client: Client, args: argparse.Namespace) -> None:
     if args.reset:
         domain = domains.get_domain(client, args.domain)
-        run_change(client, args, domains.reset_authcode(domain))
+        run_change(client, args, domains.reset_auth_code(domain))
     else:
-        show_json(domains.get_authcode(client, args.domain))
+        show_json(domains.get_auth_code(client, args.domain))
 
 
 def cmd_check(client: Client, args: argparse.Namespace) -> None:
-    rows = domains.check(client, [domains.parse_domain(d) for d in words(args.domains)])
+    rows = domains.check_domain(client, [domains.parse_domain(d) for d in words(args.domains)])
     if args.json:
         return show_json(
             [
@@ -357,7 +361,7 @@ def cmd_price(client: Client, args: argparse.Namespace) -> None:
         print(describe_quote(domain, quote))
 
 
-def show_requirements(title: str, found: Sequence[requirements.Requirement]) -> None:
+def show_requirements(title: str, found: Sequence[additional_data.Specification]) -> None:
     print(f"{title}:" if found else f"{title}: nothing extra")
     for r in found:
         note = "required" if r.required else "optional"
@@ -367,8 +371,8 @@ def show_requirements(title: str, found: Sequence[requirements.Requirement]) -> 
 
 
 def cmd_requirements(client: Client, args: argparse.Namespace) -> None:
-    for_domain = requirements.for_domain(client, args.tld, args.operation)
-    for_owner = requirements.for_owner(client, args.tld)
+    for_domain = additional_data.get_additional_data(client, args.tld, args.operation)
+    for_owner = additional_data.get_customer_additional_data(client, args.tld)
     if args.json:
         return show_json(
             {
@@ -411,14 +415,14 @@ def cmd_register(client: Client, args: argparse.Namespace) -> None:
             client, args.domain, chosen, years=args.period, max_renew=args.max_renew
         )
     )
-    run_change(client, args, domains.register(args.domain, chosen, args.period), None)
+    run_change(client, args, domains.create_domain(args.domain, chosen, args.period), None)
 
 
 def cmd_transfer(client: Client, args: argparse.Namespace) -> None:
     chosen = settings(args)
     require(preflight.transfer(client, args.domain, chosen, max_renew=args.max_renew))
     auth_code = read_auth_code(args.auth_code)
-    run_change(client, args, domains.transfer(args.domain, chosen, auth_code), None)
+    run_change(client, args, domains.transfer_domain(args.domain, chosen, auth_code), None)
 
 
 def cmd_transfer_approve(client: Client, args: argparse.Namespace) -> None:
@@ -426,18 +430,18 @@ def cmd_transfer_approve(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_transfer_email(client: Client, args: argparse.Namespace) -> None:
-    run_change(client, args, domains.send_transfer_email(domains.get_domain(client, args.domain)))
+    run_change(client, args, domains.send_foa1(domains.get_domain(client, args.domain)))
 
 
 def cmd_trade(client: Client, args: argparse.Namespace) -> None:
     chosen = settings(args)
     require(preflight.trade(client, args.domain, chosen))
     auth_code = None if args.auth_code is None else read_auth_code(args.auth_code)
-    run_change(client, args, domains.trade(args.domain, chosen, auth_code), None)
+    run_change(client, args, domains.trade_domain(args.domain, chosen, auth_code), None)
 
 
 def cmd_tld(client: Client, args: argparse.Namespace) -> None:
-    show_json(tlds.get_details(client, args.tld))
+    show_json(tlds.get_tld(client, args.tld))
 
 
 # ---------------------------------------------------------------- dns
@@ -453,7 +457,7 @@ def cmd_zones(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_dns(client: Client, args: argparse.Namespace) -> None:
     zone = dns.zone_name(args.zone)
-    rows = dns.list_records(client, zone)
+    rows = dns.list_zone_records(client, zone)
     if args.type:
         rows = [r for r in rows if get_str(r, "type").upper() == args.type.upper()]
     if args.json:

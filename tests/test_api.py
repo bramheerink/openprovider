@@ -1,12 +1,23 @@
 """The generated functions send what the specification says."""
 
+import inspect
 import re
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from openprovider import Change, Client, api, operations
+from openprovider import (
+    Change,
+    Client,
+    additional_data,
+    api,
+    customers,
+    dns,
+    domains,
+    operations,
+    tlds,
+)
 from openprovider._json import JsonObject
 
 SPECIFIED = (Path(__file__).parent / "operations.txt").read_text().splitlines()
@@ -84,11 +95,11 @@ def test_path_values_are_escaped(recorder: RecordingClient) -> None:
     ],
 )
 def test_parse_value(name: str, text: str, expected: object) -> None:
-    assert operations.parse_value(api.domains.suggest_names, name, text) == expected
+    assert operations.parse_value(api.domains.suggest_name_domain, name, text) == expected
 
 
 def test_invalid_values() -> None:
-    suggest = api.domains.suggest_names
+    suggest = api.domains.suggest_name_domain
     with pytest.raises(ValueError, match="expected int"):
         operations.parse_value(suggest, "limit", "many")
     with pytest.raises(ValueError, match="no field 'nme'; there are: "):
@@ -111,3 +122,37 @@ def test_list_and_object_results() -> None:
     result: JsonObject = {"balance": 5}
     answer = result
     assert api.resellers.get_reseller(Answering()) == result
+
+
+# Functions for which the API has no operation of its own.
+HELPERS = {
+    "additional_data.problems",
+    "customers.parse_phone",
+    "dns.add_records",
+    "dns.find_records",
+    "dns.make_record",
+    "dns.relative_name",
+    "dns.remove_records",
+    "dns.removal",
+    "dns.replace_records",
+    "dns.zone_name",
+    "domains.get_domain_details",
+    "domains.get_quote",
+    "domains.parse_domain",
+    "domains.set_autorenew",
+    "domains.set_lock",
+    "domains.set_nameservers",
+}
+
+
+def test_functions_are_called_what_the_api_calls_them() -> None:
+    operation_names = {name.partition(".")[2] for name in operations.all_operations()}
+    own_names = {
+        f"{module.__name__.rpartition('.')[2]}.{name}"
+        for module in (additional_data, customers, dns, domains, tlds)
+        for name, function in inspect.getmembers(module, inspect.isfunction)
+        if function.__module__ == module.__name__
+        and not name.startswith("_")
+        and name not in operation_names
+    }
+    assert own_names == HELPERS

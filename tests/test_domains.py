@@ -92,12 +92,12 @@ def test_settings_with_everything() -> None:
 def test_transfer_keeps_nameservers_unless_told_otherwise(
     settings: Settings, imports: bool
 ) -> None:
-    body = domains.transfer("example.com", settings, "c0de").body
+    body = domains.transfer_domain("example.com", settings, "c0de").body
     assert body is not None
     assert body.get("import_nameservers_from_registry", False) is imports
 
 
 def test_delete_options(example: domains.Domain) -> None:
-    assert not domains.delete(example).params
-    everything = domains.delete(example, skip_quarantine=True, force=True)
+    assert not domains.delete_domain(example).params
+    everything = domains.delete_domain(example, skip_quarantine=True, force=True)
     assert everything.params == {"skip_soft_quarantine": True, "force_delete": True}

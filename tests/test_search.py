@@ -4,7 +4,7 @@ import pytest
 from conftest import FakeApi, tld
 
 from openprovider import Client
-from openprovider.domains import check, parse_domain
+from openprovider.domains import check_domain, parse_domain
 from openprovider.search import Criteria, TooManyChecksError, expand, search
 from openprovider.tlds import list_tlds
 
@@ -49,10 +49,10 @@ def test_search_is_bounded(api: FakeApi, client: Client) -> None:
         search(client, ["s#s"], Criteria(), max_checks=19)
 
 
-def test_check_splits_batches_and_keeps_order(api: FakeApi, client: Client) -> None:
+def test_check_domain_splits_batches_and_keeps_order(api: FakeApi, client: Client) -> None:
     api.tlds = [tld("aa", 5, 5)]
     wanted = [parse_domain(f"n{i}.aa") for i in range(40)]
-    assert [a.name for a in check(client, wanted)] == wanted
+    assert [a.name for a in check_domain(client, wanted)] == wanted
 
 
 def test_price_list_is_cached_until_refresh(api: FakeApi, client: Client) -> None:

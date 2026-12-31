@@ -27,19 +27,9 @@ SKIPPED: Final = {"auth/login"}
 # These use POST but change nothing.
 READING_POSTS: Final = {"domains/check", "domains/suggest-name", "ssl/csr/decode"}
 GROUPS: Final = {"contact": "contacts", "spam-expert": "spam_expert"}
-# Names in the specification that say too little outside their own section.
-NAMES: Final = {
-    "SuggestNameDomain": "suggest_names",
-    "GetData": "get_customer_additional_data",
-    "CreateToken": "create_domain_token",
-    "ListDomain": "list_domains",
-    "ListAlias": "list_aliases",
-    "ListOrder": "list_orders",
-    "GetMailCowDkim": "get_dkim",
-    "CreateMailCowDkim": "create_dkim",
-    "DeleteMailCowDkim": "delete_dkim",
-    "GenerateLoginURL": "generate_login_url",
-}
+# Functions are called what the specification calls the operation. The one exception
+# is GetData, which sits between the domain operations and says nothing there.
+NAMES: Final = {"GetData": "get_customer_additional_data"}
 CYRILLIC_ES: Final = "\N{CYRILLIC CAPITAL LETTER ES}"  # a typo in the specification
 SCALARS: Final = {"string": "str", "integer": "int", "number": "float", "boolean": "bool"}
 

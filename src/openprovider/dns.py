@@ -29,7 +29,7 @@ def list_zones(client: Client) -> list[JsonObject]:
     return client.list_all("dns/zones")
 
 
-def list_records(client: Client, zone: str) -> list[JsonObject]:
+def list_zone_records(client: Client, zone: str) -> list[JsonObject]:
     return client.list_all(f"dns/zones/{zone_name(zone)}/records")
 
 
@@ -46,7 +46,7 @@ def find_records(
             and (value is None or get_str(record, "value").strip('"') == value.strip('"'))
         )
 
-    return [r for r in list_records(client, zone) if matches(r)]
+    return [r for r in list_zone_records(client, zone) if matches(r)]
 
 
 def make_record(
