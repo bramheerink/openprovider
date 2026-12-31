@@ -10,8 +10,8 @@ from . import _validate, api
 from ._json import JsonObject, get_int, get_str, given
 from .api.dns import NsGroupNameServersSet
 from .client import Change, Client
-from .domains import parse_domain
-from .errors import InvalidInputError, NotFoundError
+from .domains import list_domains, parse_domain
+from .errors import DnssecError, InvalidInputError, NotFoundError
 
 DEFAULT_TTL: Final = 3600
 APEX: Final = "@"
@@ -272,10 +272,29 @@ def create_group(name: str, nameservers: Sequence[str]) -> Change:
     return api.dns.create_group(ns_group=name, name_servers=_name_servers(nameservers))
 
 
-def update_group(name: str, nameservers: Sequence[str]) -> Change:
-    """Replace the nameservers of a group, for every domain that uses it."""
+def update_group(name: str, nameservers: Sequence[str], *, accept_dnssec: bool = False) -> Change:
+    """Replace the nameservers of a group, for every domain that uses it.
+
+    accept_dnssec is needed when one of those has DNSSEC on, as the change can break it.
+    """
     _validate.text(name, "group name")
-    return api.dns.update_group(name, name_servers=_name_servers(nameservers))
+    change = api.dns.update_group(name, name_servers=_name_servers(nameservers))
+
+    def check(client: Client) -> None:
+        if signed := signed_domains(client, name):
+            raise DnssecError(
+                f"DNSSEC is on for {len(signed)} domains with group {name}, so other nameservers "
+                f"can make them unreachable: {', '.join(signed)}. Nothing sent"
+            )
+
+    return change if accept_dnssec else replace(change, check=check)
+
+
+def signed_domains(client: Client, group: str) -> list[str]:
+    """The domains with this nameserver group that have DNSSEC on."""
+    return [
+        str(d.name) for d in list_domains(client) if d.ns_group == group and d.is_dnssec_enabled
+    ]
 
 
 def delete_group(name: str) -> Change:

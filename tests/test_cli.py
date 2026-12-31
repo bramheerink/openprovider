@@ -466,6 +466,56 @@ def test_too_many_checks_names_the_option(
     assert "or allow more with --max-checks" in capsys.readouterr().err
 
 
+SIGNED = {
+    "id": 7,
+    "domain": {"name": "example", "extension": "com"},
+    "is_dnssec_enabled": True,
+    "ns_group": "mine",
+    "name_servers": [{"name": "ns1.openprovider.nl"}, {"name": "ns2.openprovider.be"}],
+}
+
+
+def test_change_of_nameservers_shows_what_goes_and_comes(
+    api: FakeApi, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.lists["/domains"] = [{**SIGNED, "is_dnssec_enabled": False}]
+    cli.main(["-n", "ns", "example.com", "ns2.openprovider.be", "ns1.other.net"])
+    shown = capsys.readouterr().err
+    assert shown.splitlines()[:2] == ["        - ns1.openprovider.nl", "        + ns1.other.net"]
+    assert "zone in this account" not in shown
+    cli.main(["-n", "ns", "example.com", "ns1.other.net", "ns2.other.net"])
+    assert "zone in this account stays, but is not used there" in capsys.readouterr().err
+    cli.main(["-n", "set", "example.com", "ns_group=other"])
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[:2] == ["        - group mine", "        + group other"]
+    assert api.writes == []
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["ns", "example.com", "ns1.other.net", "ns2.other.net"],
+        ["set", "example.com", "ns_group=other"],
+        ["nsgroup-set", "mine", "ns1.other.net", "ns2.other.net"],
+    ],
+)
+def test_dnssec_must_be_accepted(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], arguments: list[str]
+) -> None:
+    api.lists["/domains"] = [SIGNED]
+    api.lists["/dns/nameservers/groups"] = [
+        {"ns_group": "mine", "name_servers": SIGNED["name_servers"]}
+    ]
+    with pytest.raises(SystemExit):
+        cli.main(["-y", *arguments])
+    error = capsys.readouterr().err
+    assert "DNSSEC" in error
+    assert "example.com" in error
+    assert api.writes == []
+    cli.main(["-y", *arguments, "--accept-dnssec"])
+    assert len(api.writes) == 1
+
+
 UNSAFE = "a\x1b]0;title\x07\x9b2J\u202eb"
 
 

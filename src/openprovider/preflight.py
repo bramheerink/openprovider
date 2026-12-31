@@ -169,6 +169,17 @@ def restoration(
     )
 
 
+def group_nameservers(client: Client, group: str, *, accept_dnssec: bool = False) -> list[Check]:
+    """Can this group get other nameservers without breaking a domain?"""
+    signed = dns.signed_domains(client, group)
+    on = f"on for {', '.join(signed)}" if signed else "off for every domain with this group"
+    return [Check("DNSSEC", accept_dnssec or not signed, on)]
+
+
+def has_zone(client: Client, domain: str) -> bool:
+    return _zone_exists(client, domain)
+
+
 def new_zone(client: Client, zone: str) -> list[Check]:
     exists = _zone_exists(client, zone)
     return [Check("zone", not exists, "already exists" if exists else "does not exist yet")]

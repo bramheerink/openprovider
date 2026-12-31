@@ -10,11 +10,12 @@ from itertools import batched
 from typing import Final
 
 from . import _validate, api, operations
-from ._json import JsonObject, get_int, get_object, get_objects, get_str
+from ._json import JsonObject, get_int, get_object, get_objects, get_str, given
 from .client import TIMEOUT_SECONDS, Change, Client
 from .errors import (
     ApiError,
     AuthenticationError,
+    DnssecError,
     InvalidInputError,
     NotFoundError,
     OpenproviderError,
@@ -71,6 +72,10 @@ class Domain:
     is_private_whois_enabled: bool
     is_private_whois_allowed: bool
     raw: JsonObject = field(repr=False, compare=False)
+
+    @property
+    def is_dnssec_enabled(self) -> bool:
+        return self.raw.get("is_dnssec_enabled") is True
 
 
 @dataclass(frozen=True)
@@ -285,12 +290,72 @@ def _parse_availability(name: DomainName, results: Sequence[JsonObject]) -> Avai
     )
 
 
-def _nameservers(names: Sequence[str]) -> list[JsonObject]:
-    return [{"name": n, "seq_nr": i} for i, n in enumerate(_validate.nameservers(names))]
+@dataclass(frozen=True)
+class Nameserver:
+    """One that is part of the domain it serves needs an address: a glue record."""
+
+    name: str
+    ip: str | None = None
+    ip6: str | None = None
+
+    def __post_init__(self) -> None:
+        _validate.domain_name(self.name, "nameserver")
+        if self.ip is not None:
+            _validate.ip_address(self.ip, IPv4Address, "IPv4")
+        if self.ip6 is not None:
+            _validate.ip_address(self.ip6, IPv6Address, "IPv6")
 
 
-def update_domain(domain: Domain, fields: JsonObject) -> Change:
-    """Change any fields of api.domains.update_domain."""
+def parse_nameserver(text: str) -> Nameserver:
+    """From "ns1.example.net", or with addresses "ns1.example.net=192.0.2.1,2001:db8::1"."""
+    name, separator, rest = text.partition("=")
+    addresses = rest.split(",") if separator else []
+    ip = [a for a in addresses if ":" not in a]
+    ip6 = [a for a in addresses if ":" in a]
+    if len(ip) > 1 or len(ip6) > 1:
+        raise InvalidInputError(f"at most one IPv4 and one IPv6 address: {text!r}")
+    return Nameserver(name, next(iter(ip), None), next(iter(ip6), None))
+
+
+def _nameservers(nameservers: Sequence[str | Nameserver]) -> list[JsonObject]:
+    parsed = [parse_nameserver(n) if isinstance(n, str) else n for n in nameservers]
+    names = _validate.nameservers([n.name for n in parsed])
+    return [
+        given({"name": name, "seq_nr": i, "ip": n.ip, "ip6": n.ip6})
+        for i, (name, n) in enumerate(zip(names, parsed, strict=True))
+    ]
+
+
+def _refuse_missing_glue(domain: DomainName, nameservers: Sequence[JsonObject]) -> None:
+    """Without its address nobody can find a nameserver that is part of the domain itself."""
+    for n in nameservers:
+        name = _validate.domain_name(get_str(n, "name"), "nameserver")
+        is_inside = f".{name}".endswith(f".{domain}")
+        if is_inside and not (get_str(n, "ip") or get_str(n, "ip6")):
+            raise InvalidInputError(
+                f"{name} is part of {domain}, so it needs an address: {name}=192.0.2.1"
+            )
+
+
+def _refuse_broken_dnssec(domain: Domain, fields: JsonObject) -> None:
+    """The registry has the keys of the nameservers that go away."""
+    names = {get_str(n, "name").lower().rstrip(".") for n in get_objects(fields, "name_servers")}
+    is_other = (names and names != {n.lower() for n in domain.nameservers}) or (
+        "ns_group" in fields and fields["ns_group"] != domain.ns_group
+    )
+    if is_other and domain.is_dnssec_enabled and "dnssec_keys" not in fields:
+        raise DnssecError(
+            f"DNSSEC is on for {domain.name}, so other nameservers can make it unreachable. "
+            "Nothing sent; turn DNSSEC off first, or accept that (accept_dnssec, --accept-dnssec)"
+        )
+
+
+def update_domain(domain: Domain, fields: JsonObject, *, accept_dnssec: bool = False) -> Change:
+    """Change any fields of api.domains.update_domain.
+
+    accept_dnssec is needed for other nameservers while DNSSEC is on, unless the fields have
+    the new dnssec_keys: when the new nameservers sign with the same keys, nothing breaks.
+    """
     if not fields:
         raise InvalidInputError("nothing to change")
     if fixed := {"id", "domain"} & fields.keys():
@@ -305,6 +370,8 @@ def update_domain(domain: Domain, fields: JsonObject) -> Change:
         _validate.one_of(str(fields["autorenew"]), AUTORENEW, "autorenew")
     if "ns_group" in fields:
         _validate.text(str(fields["ns_group"]), "nameserver group")
+        if "name_servers" in fields:
+            raise InvalidInputError("give nameservers or a nameserver group, not both")
     if "name_servers" in fields:
         nameservers = get_objects(fields, "name_servers")
         _validate.nameservers([get_str(n, "name") for n in nameservers])
@@ -313,13 +380,20 @@ def update_domain(domain: Domain, fields: JsonObject) -> Change:
                 _validate.ip_address(ip, IPv4Address, "IPv4")
             if ip6 := get_str(n, "ip6"):
                 _validate.ip_address(ip6, IPv6Address, "IPv6")
+        _refuse_missing_glue(domain.name, nameservers)
+    if not accept_dnssec:
+        _refuse_broken_dnssec(domain, fields)
     if fields.get("is_private_whois_enabled") and not domain.is_private_whois_allowed:
         raise InvalidInputError(f"{domain.name}: .{domain.name.extension} has no private WHOIS")
     return Change("PUT", f"domains/{domain.id}", fields)
 
 
-def set_nameservers(domain: Domain, nameservers: Sequence[str]) -> Change:
-    return update_domain(domain, {"name_servers": _nameservers(nameservers)})
+def set_nameservers(
+    domain: Domain, nameservers: Sequence[str | Nameserver], *, accept_dnssec: bool = False
+) -> Change:
+    """accept_dnssec is needed while DNSSEC is on, see update_domain."""
+    fields: JsonObject = {"name_servers": _nameservers(nameservers)}
+    return update_domain(domain, fields, accept_dnssec=accept_dnssec)
 
 
 def set_autorenew(domain: Domain, value: str) -> Change:
@@ -406,7 +480,8 @@ class Settings:
     billing: str | None = None
     autorenew: str | None = None
     """"on", "off" or "default", which follows the account."""
-    nameservers: Sequence[str] = ()
+    nameservers: Sequence[str | Nameserver] = ()
+    """A text as for parse_nameserver()."""
     ns_group: str | None = None
     additional_data: Mapping[str, str] = field(default_factory=dict)
     accept_premium_fee: Decimal | None = None
@@ -431,7 +506,7 @@ class Settings:
         if self.nameservers and self.ns_group:
             raise InvalidInputError("give nameservers or a nameserver group, not both")
         if self.nameservers:
-            _validate.nameservers(self.nameservers)
+            _nameservers(self.nameservers)
 
     @property
     def handles(self) -> list[str]:
@@ -467,11 +542,12 @@ class Settings:
 
 
 def create_domain(domain: str, settings: Settings, years: int = 1) -> Change:
-    name = parse_domain(domain).as_json()
+    name = parse_domain(domain)
+    _refuse_missing_glue(name, get_objects(settings.extras(), "name_servers"))
     return Change(
         "POST",
         "domains",
-        {"domain": name, "period": _validate.years(years), **settings.as_json()},
+        {"domain": name.as_json(), "period": _validate.years(years), **settings.as_json()},
         check=_premium_check(domain, "create", settings.accept_premium_fee),
     )
 
@@ -482,7 +558,9 @@ def transfer_domain(domain: str, settings: Settings, auth_code: str) -> Change:
     Without nameservers in the settings the domain keeps the ones it has.
     """
     _validate.text(auth_code, "auth code")
-    body = {"domain": parse_domain(domain).as_json(), "auth_code": auth_code, **settings.as_json()}
+    name = parse_domain(domain)
+    _refuse_missing_glue(name, get_objects(settings.extras(), "name_servers"))
+    body = {"domain": name.as_json(), "auth_code": auth_code, **settings.as_json()}
     if not settings.nameservers and not settings.ns_group:
         body["import_nameservers_from_registry"] = True
     check = _premium_check(domain, "transfer", settings.accept_premium_fee)
@@ -498,6 +576,8 @@ def trade_domain(domain: Domain, settings: Settings, auth_code: str | None = Non
         raise InvalidInputError("a change of owner cannot set private WHOIS")
     if settings.owner == get_str(domain.raw, "owner_handle"):
         raise InvalidInputError(f"{settings.owner} already owns {domain.name}")
+    _refuse_broken_dnssec(domain, settings.extras())
+    _refuse_missing_glue(domain.name, get_objects(settings.extras(), "name_servers"))
     contacts = {
         "owner_handle": settings.owner,
         "admin_handle": settings.admin or get_str(domain.raw, "admin_handle"),

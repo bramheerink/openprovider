@@ -13,6 +13,10 @@ class PremiumNameError(OpenproviderError):
     """This is a premium name, and its price was not agreed to. Nothing was sent."""
 
 
+class DnssecError(OpenproviderError):
+    """Other nameservers would break a domain that is signed with DNSSEC. Nothing was sent."""
+
+
 class ConfigError(OpenproviderError):
     """Credentials or settings are missing or wrong."""
 
