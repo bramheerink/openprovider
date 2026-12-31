@@ -8,6 +8,7 @@ from typing import Final
 
 from .. import additional_data, domains, tlds
 from ..client import Client
+from ..errors import InvalidInputError
 from ..search import Criteria, Progress, search
 from .output import show_json, show_object
 from .stdin import words
@@ -100,8 +101,24 @@ def describe_quote(domain: str, quote: domains.Quote) -> str:
     return f"{domain}: renewal {quote.renew} a year, first year {quote.register}{premium}"
 
 
+def extension_quotes(client: Client, names: Sequence[str]) -> dict[str, domains.Quote]:
+    """The normal prices of extensions, by name with a dot in front."""
+    found = {t.name: t for t in tlds.list_tlds(client, names)} if names else {}
+    quotes = {}
+    for name in names:
+        tld = found.get(name)
+        if tld is None or tld.member_price is None or tld.yearly_renewal is None:
+            raise InvalidInputError(f"no price for the extension .{name}")
+        first_year = tld.member_price.per_year(tld.min_years)
+        quotes[f".{name}"] = domains.Quote(first_year, tld.yearly_renewal, is_premium=False)
+    return quotes
+
+
 def cmd_price(client: Client, args: argparse.Namespace) -> None:
-    quotes = {d: domains.get_quote(client, d) for d in words(args.domains)}
+    # "li" and ".co.uk" are extensions; "co.uk" would be the name "co" in .uk.
+    names = [w.lower() if "." in w else f".{w.lower()}" for w in words(args.domains)]
+    normal = extension_quotes(client, [n[1:] for n in names if n.startswith(".")])
+    quotes = {n: normal.get(n) or domains.get_quote(client, n) for n in names}
     if args.json:
         return show_json(
             [

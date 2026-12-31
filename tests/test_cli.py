@@ -52,6 +52,21 @@ def test_search_shows_progress_on_a_terminal(
     assert "free:" not in shown.out
 
 
+def test_price_of_an_extension_and_of_a_name(
+    api: FakeApi, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.tlds = [tld("aa", 5, 8), tld("co.aa", 6, 9)]
+    cli.main(["price", "aa", ".CO.aa", "s2s.aa"])
+    assert capsys.readouterr().out.splitlines() == [
+        ".aa: renewal 8.00 EUR a year, first year 5.00 EUR",
+        ".co.aa: renewal 9.00 EUR a year, first year 6.00 EUR",
+        "s2s.aa: renewal 8.00 EUR a year, first year 5.00 EUR",
+    ]
+    with pytest.raises(SystemExit):
+        cli.main(["price", "nosuch"])
+    assert "no price for the extension .nosuch" in capsys.readouterr().err
+
+
 def test_remove_record_without_ttl(api: FakeApi) -> None:
     cli.main(["-y", "dns-rm", "example.com", "TXT", "@", "hello"])
     records = {"remove": [{"type": "TXT", "value": '"hello"', "name": ""}]}

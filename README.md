@@ -75,7 +75,8 @@ is missing.
 
 ```sh
 openprovider check example.nl example.eu           # availability + registration price
-openprovider price example.eu                      # live renewal and first-year price
+openprovider price example.eu                      # renewal and first year of this exact name
+openprovider price eu .co.uk                       # normal prices of an extension
 openprovider requirements ca                       # extra data an extension asks for
 openprovider register example.ca --owner XX123456-NL --data legal_type=CCO
 openprovider register example.eu --owner XX123456-NL --max-renew 10 --ns ns1.example.net

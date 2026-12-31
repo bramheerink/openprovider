@@ -25,7 +25,7 @@ Settings, in that file or as environment variables, which take precedence:
 EXAMPLES: Final = {
     "search": "openprovider search 's?s' go2 --max-renew 10",
     "check": "openprovider check example.nl example.eu",
-    "price": "openprovider price example.li",
+    "price": "openprovider price li example.li",
     "tld": "openprovider tld li",
     "requirements": "openprovider requirements ca",
     "register": "openprovider register example.li --owner XX123456-NL --max-renew 10 --dry-run",
