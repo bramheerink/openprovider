@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from itertools import batched
 from typing import Final
 
+from . import api
 from ._json import JsonObject, get_int, get_object, get_objects, get_str
 from .client import MAX_PARALLEL_REQUESTS, Change, Client
 from .errors import NotFoundError, UnexpectedResponseError
@@ -130,25 +131,29 @@ class Quote:
     is_premium: bool
 
 
+def get_price(client: Client, domain: str, operation: str) -> tuple[Price, bool]:
+    """What one year costs for this exact name, and whether it is a premium name.
+
+    operation is "create", "renew", "transfer", "trade" or "restore".
+    """
+    name = parse_domain(domain)
+    data = api.domains.get_price(
+        client,
+        domain_name=name.name,
+        domain_extension=name.extension,
+        operation=operation,
+        period=1,
+    )
+    price = parse_price(get_object(data, "price"))
+    if price is None:
+        raise UnexpectedResponseError(f"no {operation} price for {name}")
+    return price, data.get("is_premium") is True
+
+
 def get_quote(client: Client, domain: str) -> Quote:
     """What this exact name costs, now and on renewal. Also right for premium names."""
-    name = parse_domain(domain)
-
-    def price(operation: str) -> tuple[Price, bool]:
-        params = {
-            "domain.name": name.name,
-            "domain.extension": name.extension,
-            "operation": operation,
-            "period": 1,
-        }
-        data = client.get("domains/prices", params)
-        found = parse_price(get_object(data, "price"))
-        if found is None:
-            raise UnexpectedResponseError(f"no {operation} price for {name}")
-        return found, data.get("is_premium") is True
-
-    register_price, register_premium = price("create")
-    renew_price, renew_premium = price("renew")
+    register_price, register_premium = get_price(client, domain, "create")
+    renew_price, renew_premium = get_price(client, domain, "renew")
     return Quote(register_price, renew_price, register_premium or renew_premium)
 
 
@@ -191,36 +196,74 @@ def reset_authcode(domain: Domain) -> Change:
     return Change("POST", f"domains/{domain.id}/authcode/reset", {})
 
 
-def register(
-    domain: str,
-    owner: str,
-    *,
-    admin: str | None = None,
-    tech: str | None = None,
-    billing: str | None = None,
-    years: int = 1,
-    autorenew: str = "default",
-    nameservers: Sequence[str] = (),
-    ns_group: str | None = None,
-    additional_data: Mapping[str, str] | None = None,
-) -> Change:
-    """Register a domain. Contacts are handles; those left out are the owner.
+@dataclass(frozen=True, kw_only=True)
+class Settings:
+    """How a domain is set up when it is registered, transferred or traded.
 
-    The requirements module tells which additional_data an extension needs.
+    Contacts are handles; those left out are the owner. The requirements module tells
+    which additional_data an extension needs.
     """
-    body: JsonObject = {
-        "domain": parse_domain(domain).as_json(),
-        "period": years,
-        "owner_handle": owner,
-        "admin_handle": admin or owner,
-        "tech_handle": tech or owner,
-        "billing_handle": billing or owner,
-        "autorenew": autorenew,
-    }
-    if additional_data:
-        body["additional_data"] = dict(additional_data)
-    if ns_group:
-        body["ns_group"] = ns_group
-    if nameservers:
-        body["name_servers"] = _nameservers(nameservers)
-    return Change("POST", "domains", body)
+
+    owner: str
+    admin: str | None = None
+    tech: str | None = None
+    billing: str | None = None
+    autorenew: str = "default"
+    nameservers: Sequence[str] = ()
+    ns_group: str | None = None
+    additional_data: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def handles(self) -> list[str]:
+        """Every contact, once."""
+        roles = (self.owner, self.admin, self.tech, self.billing)
+        return list(dict.fromkeys(h for h in roles if h))
+
+    def as_json(self) -> JsonObject:
+        body: JsonObject = {
+            "owner_handle": self.owner,
+            "admin_handle": self.admin or self.owner,
+            "tech_handle": self.tech or self.owner,
+            "billing_handle": self.billing or self.owner,
+            "autorenew": self.autorenew,
+        }
+        if self.additional_data:
+            body["additional_data"] = dict(self.additional_data)
+        if self.ns_group:
+            body["ns_group"] = self.ns_group
+        if self.nameservers:
+            body["name_servers"] = _nameservers(self.nameservers)
+        return body
+
+
+def register(domain: str, settings: Settings, years: int = 1) -> Change:
+    name = parse_domain(domain).as_json()
+    return Change("POST", "domains", {"domain": name, "period": years, **settings.as_json()})
+
+
+def transfer(domain: str, settings: Settings, auth_code: str) -> Change:
+    """Move a domain from another registrar to this account.
+
+    Without nameservers in the settings the domain keeps the ones it has.
+    """
+    body = {"domain": parse_domain(domain).as_json(), "auth_code": auth_code, **settings.as_json()}
+    if not settings.nameservers and not settings.ns_group:
+        body["import_nameservers_from_registry"] = True
+    return Change("POST", "domains/transfer", body)
+
+
+def trade(domain: str, settings: Settings, auth_code: str | None = None) -> Change:
+    """Change the owner of a domain, for extensions where the registry must do that."""
+    body = {"domain": parse_domain(domain).as_json(), **settings.as_json()}
+    if auth_code:
+        body["auth_code"] = auth_code
+    return Change("POST", "domains/trade", body)
+
+
+def approve_transfer(domain: Domain) -> Change:
+    return api.domains.approve_transfer(domain.id, approve=1)
+
+
+def send_transfer_email(domain: Domain) -> Change:
+    """Send the owner the email that asks to confirm the transfer (FOA1) again."""
+    return api.domains.send_foa1(domain.id)

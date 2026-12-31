@@ -62,7 +62,7 @@ class FakeApi:
             return self.page([t for t in self.tlds if not only or t["name"] in only], query)
         if path == "/domains/prices":
             [found] = [t for t in self.tlds if t["name"] == query["domain.extension"][0]]
-            key = {"create": "reseller_price", "renew": "renew_price"}[query["operation"][0]]
+            key = "renew_price" if query["operation"] == ["renew"] else "reseller_price"
             assert isinstance(found["prices"], dict)
             return 200, {"code": 0, "data": {"price": found["prices"][key]}}
         if path == "/dns/zones/example.com/records":

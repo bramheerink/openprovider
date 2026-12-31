@@ -80,6 +80,32 @@ WRITES = [
         },
     ),
     Write(
+        "transfer moved.aa --owner XX1 --auth-code c0de --data legal_type=CCT",
+        "POST",
+        "/domains/transfer",
+        {
+            "domain": {"name": "moved", "extension": "aa"},
+            "auth_code": "c0de",
+            **OWNER,
+            "autorenew": "default",
+            "additional_data": {"legal_type": "CCT"},
+            "import_nameservers_from_registry": True,
+        },
+    ),
+    Write("transfer-approve example.com", "POST", f"{DOMAIN}/transfer/approve", {"approve": 1}),
+    Write("transfer-email example.com", "POST", f"{DOMAIN}/transfer/send-foa1", {}),
+    Write(
+        "trade example.aa --owner XX1 --ns-group mine",
+        "POST",
+        "/domains/trade",
+        {
+            "domain": {"name": "example", "extension": "aa"},
+            **OWNER,
+            "autorenew": "default",
+            "ns_group": "mine",
+        },
+    ),
+    Write(
         "ns example.com ns2.example.net",
         "PUT",
         DOMAIN,
@@ -144,6 +170,7 @@ def account(api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fa
     }
     customer: dict[str, object] = {"handle": "XX1", "company_name": "Example BV"}
     api.tlds = [tld("aa", 5, 5)]
+    api.taken = {"moved.aa"}
     api.records = [{"type": "A", "name": "www.example.com", "value": "192.0.2.1", "ttl": 900}]
     api.lists = {
         "/domains": [domain],
@@ -224,6 +251,20 @@ def test_api_takes_fields_from_arguments_and_standard_input(account: FakeApi) ->
     run_op("api", "customers.create_customer", "-", "locale=nl_NL", "-y", stdin=fields)
     body = {**json.loads(fields), "locale": "nl_NL"}
     assert account.writes == [("POST", "/customers", body)]
+
+
+def test_auth_code_stays_out_of_messages(account: FakeApi) -> None:
+    command = [sys.executable, "-m", "openprovider", "transfer", "moved.aa", "--owner", "XX1"]
+    command += ["--data", "legal_type=CCT", "-y"]
+    done = subprocess.run(
+        [*command, "--auth-code", "-"], input="c0de\n", capture_output=True, text=True
+    )
+    [(_, _, body)] = account.writes
+    assert isinstance(body, dict)
+    assert body["auth_code"] == "c0de"
+    assert "c0de" not in done.stdout + done.stderr
+    refused = subprocess.run(command, input="", capture_output=True, text=True)
+    assert "no auth code" in refused.stderr
 
 
 def test_reader_that_stops_early(account: FakeApi) -> None:

@@ -69,6 +69,10 @@ op requirements ca                       # extra data an extension asks for
 op register example.ca --owner XX123456-NL --data legal_type=CCO
 op register example.eu --owner XX123456-NL --max-renew 10 --ns ns1.example.net
 
+op transfer example.nl --owner XX123456-NL   # asks for the auth code
+op transfer-approve example.nl
+op trade example.be --owner XX654321-NL  # change of owner through the registry
+
 op domains                               # all domains: status, expiry, autorenew, NS
 op domain example.com                    # everything about one domain
 op ns example.com ns1.example.net ns2.example.net
@@ -126,13 +130,17 @@ op autorenew example.com off -y
 
 ```python
 from decimal import Decimal
-from openprovider import Client, dns, domains, search
+from openprovider import Client, dns, domains, preflight, search
 
 client = Client()  # credentials as above, or Client(Config(username=..., password=...))
 
 criteria = search.Criteria(max_tld_length=2, max_renew=Decimal(10))
 for offer in search.search(client, ["s2s"], criteria):
     print(offer.name, offer.renew, offer.first_year)
+
+settings = domains.Settings(owner="XX123456-NL", ns_group="mine")
+print(preflight.registration(client, "example.li", settings))  # would it work?
+client.apply(domains.register("example.li", settings))
 
 # Functions that modify something return a Change. Nothing is sent until you apply it.
 change = dns.add_records("example.com", [dns.make_record("example.com", "A", "www", "192.0.2.1")])

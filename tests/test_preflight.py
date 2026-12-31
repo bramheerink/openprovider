@@ -4,6 +4,7 @@ import pytest
 from conftest import FakeApi, tld
 
 from openprovider import Client, dns, preflight
+from openprovider.domains import Settings
 
 
 @pytest.fixture(autouse=True)
@@ -26,9 +27,8 @@ def test_registration_that_would_work(api: FakeApi, client: Client) -> None:
     checks = preflight.registration(
         client,
         "s2s.aa",
-        ["XX1", "XX1"],
+        Settings(owner="XX1", tech="XX1", additional_data={"legal_type": "CCT"}),
         years=2,
-        additional_data={"legal_type": "CCT"},
         max_renew=Decimal(8),
     )
     assert failures(checks) == []
@@ -44,7 +44,9 @@ def test_registration_that_would_work(api: FakeApi, client: Client) -> None:
 
 def test_every_reason_is_reported_at_once(api: FakeApi, client: Client) -> None:
     api.taken = {"s2s.aa"}
-    checks = preflight.registration(client, "s2s.aa", ["XX2"], years=3, max_renew=Decimal(7))
+    checks = preflight.registration(
+        client, "s2s.aa", Settings(owner="XX2"), years=3, max_renew=Decimal(7)
+    )
     assert failures(checks) == [
         "availability: active",
         "renewal: 8.00 EUR a year, above 7",
@@ -70,3 +72,14 @@ def test_new_zone(client: Client) -> None:
 def test_new_record(client: Client, zone: str, value: str, expected: list[str]) -> None:
     record = dns.make_record(zone, "A", "www", value)
     assert failures(preflight.new_record(client, zone, record)) == expected
+
+
+def test_transfer(api: FakeApi, client: Client) -> None:
+    api.lists["/domains"] = [{"id": 1, "domain": {"name": "ours", "extension": "aa"}}]
+    api.taken = {"theirs.aa", "ours.aa"}
+    complete = Settings(owner="XX1", additional_data={"legal_type": "CCT"})
+    assert failures(preflight.transfer(client, "theirs.aa", complete)) == []
+    assert failures(preflight.transfer(client, "ours.aa", complete)) == [
+        "account: already in this account"
+    ]
+    assert failures(preflight.transfer(client, "free.aa", complete)) == ["domain: not registered"]

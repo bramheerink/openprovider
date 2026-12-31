@@ -4,6 +4,7 @@ Commands that change something show the request and ask first.
 """
 
 import argparse
+import getpass
 import json
 import logging
 import os
@@ -27,6 +28,7 @@ EXIT_ERROR: Final = 1
 EXIT_INTERRUPTED: Final = 130
 EXIT_BROKEN_PIPE: Final = 141  # what a shell reports for SIGPIPE
 STDIN: Final = "-"
+SECRETS: Final = ("auth_code",)
 YES: Final = ("y", "yes", "j", "ja")
 
 type Command = Callable[[Client, argparse.Namespace], None]
@@ -47,7 +49,8 @@ def words(arguments: Sequence[str]) -> list[str]:
 def confirm(args: argparse.Namespace, change: Change) -> bool:
     print(f"{change.method} {change.path}", file=sys.stderr)
     if change.body is not None:
-        print(json.dumps(change.body, indent=2, ensure_ascii=False), file=sys.stderr)
+        shown = {k: "***" if k in SECRETS else v for k, v in change.body.items()}
+        print(json.dumps(shown, indent=2, ensure_ascii=False), file=sys.stderr)
     if args.dry_run:
         print("(dry run, nothing sent)", file=sys.stderr)
         return False
@@ -320,32 +323,60 @@ def cmd_requirements(client: Client, args: argparse.Namespace) -> None:
     show_requirements("On the owner's contact handle", for_owner)
 
 
-def cmd_register(client: Client, args: argparse.Namespace) -> None:
-    data = dict(operations.split_value(item) for item in args.data)
-    handles = [args.owner, args.admin, args.tech, args.billing]
-    require(
-        preflight.registration(
-            client,
-            args.domain,
-            [h for h in handles if h],
-            years=args.period,
-            additional_data=data,
-            max_renew=args.max_renew,
-        )
-    )
-    change = domains.register(
-        args.domain,
-        args.owner,
+def settings(args: argparse.Namespace) -> domains.Settings:
+    return domains.Settings(
+        owner=args.owner,
         admin=args.admin,
         tech=args.tech,
         billing=args.billing,
-        years=args.period,
         autorenew=args.autorenew,
         nameservers=args.ns,
         ns_group=args.ns_group,
-        additional_data=data,
+        additional_data=dict(operations.split_value(item) for item in args.data),
     )
-    run_change(client, args, change)
+
+
+def read_auth_code(value: str | None) -> str:
+    """The code itself, or asked for when left out: arguments are visible to other users."""
+    if value is None:
+        if not sys.stdin.isatty():
+            raise ValueError("no auth code: pass --auth-code -, and the code on standard input")
+        value = getpass.getpass("Auth code: ")
+    elif value == STDIN:
+        value = sys.stdin.read()
+    return value.strip()
+
+
+def cmd_register(client: Client, args: argparse.Namespace) -> None:
+    chosen = settings(args)
+    require(
+        preflight.registration(
+            client, args.domain, chosen, years=args.period, max_renew=args.max_renew
+        )
+    )
+    run_change(client, args, domains.register(args.domain, chosen, args.period))
+
+
+def cmd_transfer(client: Client, args: argparse.Namespace) -> None:
+    chosen = settings(args)
+    require(preflight.transfer(client, args.domain, chosen, max_renew=args.max_renew))
+    auth_code = read_auth_code(args.auth_code)
+    run_change(client, args, domains.transfer(args.domain, chosen, auth_code))
+
+
+def cmd_transfer_approve(client: Client, args: argparse.Namespace) -> None:
+    run_change(client, args, domains.approve_transfer(domains.get_domain(client, args.domain)))
+
+
+def cmd_transfer_email(client: Client, args: argparse.Namespace) -> None:
+    run_change(client, args, domains.send_transfer_email(domains.get_domain(client, args.domain)))
+
+
+def cmd_trade(client: Client, args: argparse.Namespace) -> None:
+    chosen = settings(args)
+    require(preflight.trade(client, args.domain, chosen))
+    auth_code = None if args.auth_code is None else read_auth_code(args.auth_code)
+    run_change(client, args, domains.trade(args.domain, chosen, auth_code))
 
 
 def cmd_tld(client: Client, args: argparse.Namespace) -> None:
@@ -506,22 +537,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--operation", default="create", choices=["create", "transfer"])
     p = command("register", cmd_register, "register a domain")
     p.add_argument("domain")
-    p.add_argument("--owner", required=True, help="contact handle")
-    p.add_argument("--max-renew", type=amount, help="refuse when renewal costs more a year")
-    p.add_argument("--admin")
-    p.add_argument("--tech")
-    p.add_argument("--billing")
     p.add_argument("--period", type=int, default=1, help="years")
-    p.add_argument("--autorenew", default="default", choices=["on", "off", "default"])
-    p.add_argument(
-        "--data",
-        nargs="+",
-        default=[],
-        metavar="name=value",
-        help="extra data the extension asks for, see op requirements",
-    )
-    p.add_argument("--ns-group")
-    p.add_argument("--ns", nargs="+", default=[])
+    add_max_renew(p)
+    add_settings(p)
+    p = command("transfer", cmd_transfer, "move a domain from another registrar to this account")
+    p.add_argument("domain")
+    p.add_argument("--auth-code", help="asked for when left out; - reads it from stdin")
+    add_max_renew(p)
+    add_settings(p)
+    p = command("transfer-approve", cmd_transfer_approve, "approve a pending transfer")
+    p.add_argument("domain")
+    p = command("transfer-email", cmd_transfer_email, "send the confirmation email (FOA1) again")
+    p.add_argument("domain")
+    p = command("trade", cmd_trade, "change the owner through the registry")
+    p.add_argument("domain")
+    p.add_argument("--auth-code", help="when the extension needs one; - reads it from stdin")
+    add_settings(p)
 
     p = command("domains", cmd_domains, "list your domains")
     p.add_argument("pattern", nargs="?", help="part of the name, or a pattern with *")
@@ -587,6 +618,27 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-p", "--param", action="append", default=[], help="query parameter k=v")
     p.add_argument("-d", "--data", help="JSON body")
     return parser
+
+
+def add_max_renew(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--max-renew", type=amount, help="refuse when renewal costs more a year")
+
+
+def add_settings(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--owner", required=True, help="contact handle")
+    parser.add_argument("--admin", help="contact handle (default: the owner)")
+    parser.add_argument("--tech", help="contact handle (default: the owner)")
+    parser.add_argument("--billing", help="contact handle (default: the owner)")
+    parser.add_argument("--autorenew", default="default", choices=["on", "off", "default"])
+    parser.add_argument("--ns", nargs="+", default=[], help="nameservers")
+    parser.add_argument("--ns-group", help="nameserver group")
+    parser.add_argument(
+        "--data",
+        nargs="+",
+        default=[],
+        metavar="name=value",
+        help="extra data the extension asks for, see op requirements",
+    )
 
 
 def add_record_arguments(parser: argparse.ArgumentParser) -> None:
