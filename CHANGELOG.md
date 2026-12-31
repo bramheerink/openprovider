@@ -3,6 +3,14 @@
 While the version starts with 0, a new minor version can break code and scripts. What breaks is
 listed first.
 
+## 0.7.0
+
+- **Breaking:** `dns.list_zones`, `dns.list_groups` and `customers.list_domain_email_verifications`
+  return `Zone`, `NameserverGroup` and `EmailVerification` instead of dictionaries. The
+  dictionary is in `raw`. The output of the command line tool stays the same.
+- `Domain.nameservers_in_full` gives the nameservers with their addresses, and
+  `domains.nameserver_difference` and `preflight.leaves_zone_unused` tell what a change does.
+
 ## 0.6.0
 
 - **Breaking:** `ns`, `set` and `nsgroup-set`, and the functions behind them, refuse other

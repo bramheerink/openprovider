@@ -7,7 +7,7 @@ from ipaddress import IPv4Address, IPv6Address
 from typing import Final
 
 from . import _validate, api
-from ._json import JsonObject, get_int, get_str, given
+from ._json import JsonObject, get_int, get_objects, get_str, given
 from .api.dns import NsGroupNameServersSet
 from .client import Change, Client
 from .domains import list_domains, parse_domain
@@ -97,8 +97,22 @@ def _parse(raw: JsonObject, zone: str) -> Record:
     )
 
 
-def list_zones(client: Client) -> list[JsonObject]:
-    return client.list_all("dns/zones")
+@dataclass(frozen=True)
+class Zone:
+    """A DNS zone in the account. The full API response is in raw."""
+
+    name: str
+    type: str
+    """Such as "master"."""
+    provider: str
+    raw: JsonObject = field(repr=False, compare=False)
+
+
+def list_zones(client: Client) -> list[Zone]:
+    return [
+        Zone(get_str(z, "name"), get_str(z, "type"), get_str(z, "provider"), z)
+        for z in client.list_all("dns/zones")
+    ]
 
 
 def list_zone_records(client: Client, zone: str) -> list[Record]:
@@ -267,9 +281,24 @@ def delete_zone(zone: str) -> Change:
     return api.dns.delete_zone(zone_name(zone))
 
 
-def list_groups(client: Client) -> list[JsonObject]:
-    """Nameserver groups: named sets of nameservers to use for many domains."""
-    return api.dns.list_groups(client)
+@dataclass(frozen=True)
+class NameserverGroup:
+    """A named set of nameservers to use for many domains. The full API response is in raw."""
+
+    name: str
+    nameservers: tuple[str, ...]
+    raw: JsonObject = field(repr=False, compare=False)
+
+
+def list_groups(client: Client) -> list[NameserverGroup]:
+    return [
+        NameserverGroup(
+            name=get_str(g, "ns_group"),
+            nameservers=tuple(get_str(n, "name") for n in get_objects(g, "name_servers")),
+            raw=g,
+        )
+        for g in api.dns.list_groups(client)
+    ]
 
 
 def create_group(name: str, nameservers: Sequence[str]) -> Change:

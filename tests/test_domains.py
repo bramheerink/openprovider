@@ -165,6 +165,27 @@ def test_nameserver_in_the_domain_itself_needs_an_address(example: domains.Domai
     }
 
 
+def test_nameserver_difference(api: FakeApi, client: Client) -> None:
+    old = [{"name": "NS1.example.net", "ip": None}, {"name": "ns1.example.com", "ip": "192.0.2.1"}]
+    api.lists["/domains"] = [
+        {"id": 7, "domain": {"name": "example", "extension": "com"}, "name_servers": old}
+    ]
+    example = domains.get_domain(client, "example.com")
+    assert [str(n) for n in example.nameservers_in_full] == [
+        "NS1.example.net",
+        "ns1.example.com 192.0.2.1",
+    ]
+    change = domains.set_nameservers(example, ["ns1.example.net", "ns1.example.com=192.0.2.2"])
+    assert domains.nameserver_difference(example, change) == (
+        ["ns1.example.com 192.0.2.1"],
+        ["ns1.example.com 192.0.2.2"],
+    )
+    group = domains.update_domain(example, {"ns_group": "mine"})
+    assert domains.nameserver_difference(example, group)[1] == ["group mine"]
+    other = domains.set_autorenew(example, "on")
+    assert domains.nameserver_difference(example, other) == ([], [])
+
+
 @pytest.mark.parametrize(
     "text", ["ns1.a.nl=", "ns1.a.nl=x", "ns1.a.nl=192.0.2.1,192.0.2.2", "ns1.a.nl=::1,::2", "=::1"]
 )

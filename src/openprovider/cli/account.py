@@ -7,7 +7,7 @@ import urllib.parse
 from dataclasses import asdict, fields
 
 from .. import contracts, customers, operations
-from .._json import JsonObject, as_object, get_str
+from .._json import JsonObject, as_object
 from ..client import Change, Client
 from .output import (
     NO_COST,
@@ -131,9 +131,9 @@ def cmd_contact_rm(client: Client, args: argparse.Namespace) -> None:
 def cmd_verifications(client: Client, args: argparse.Namespace) -> None:
     rows = customers.list_domain_email_verifications(client)
     if args.json:
-        return show_json(rows)
-    for r in rows:
-        show_line(f"{get_str(r, 'domain'):35} {get_str(r, 'status'):15} {get_str(r, 'email')}")
+        return show_json([v.raw for v in rows])
+    for v in rows:
+        show_line(f"{v.domain:35} {v.status:15} {v.email}")
 
 
 def cmd_verify_email(client: Client, args: argparse.Namespace) -> None:

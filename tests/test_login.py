@@ -80,7 +80,9 @@ def test_nobody_to_ask(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFi
     monkeypatch.setattr("sys.stdin", io.StringIO())
     with pytest.raises(SystemExit):
         cli.main(["reseller"])
-    assert "no username" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert "no username" in error
+    assert "openprovider login --new" in error
 
 
 @pytest.mark.parametrize(("answer", "is_stored"), [("y", True), ("", False)])

@@ -2,13 +2,12 @@
 
 import argparse
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Final
 
 from .. import api, domains, operations, preflight
-from .._json import JsonObject, get_objects, get_str
-from ..client import Client
+from .._json import JsonObject
+from ..client import Change, Client
 from ..errors import DnssecError
 from .output import (
     NO_COST,
@@ -22,8 +21,6 @@ from .output import (
     show_object,
 )
 from .stdin import read_auth_code
-
-OPENPROVIDER: Final = "openprovider"  # in the names of its nameservers
 
 
 def settings(args: argparse.Namespace) -> domains.Settings:
@@ -112,37 +109,18 @@ def cmd_ns(client: Client, args: argparse.Namespace) -> None:
             change = domains.set_nameservers(
                 domain, args.nameservers, accept_dnssec=args.accept_dnssec
             )
-        show_other_nameservers(client, domain, change.body or {})
+        show_other_nameservers(client, domain, change)
         return run_change(client, args, change, NO_COST)
-    nameservers = get_objects(domain.raw, "name_servers")
     if args.json:
-        return show_json(nameservers)
-    for n in nameservers:
-        show_line(describe_nameserver(n))
+        return show_json(domain.raw.get("name_servers") or [])
+    for n in domain.nameservers_in_full:
+        show_line(str(n))
 
 
-def describe_nameserver(nameserver: Mapping[str, object]) -> str:
-    return " ".join(filter(None, (get_str(nameserver, key) for key in ("name", "ip", "ip6"))))
-
-
-def show_other_nameservers(
-    client: Client, domain: domains.Domain, fields: Mapping[str, object]
-) -> None:
-    """Before and after, when these fields change the nameservers."""
-    old = [get_str(n, "name").lower() for n in get_objects(domain.raw, "name_servers")]
-    new = get_objects(fields, "name_servers")
-    if "ns_group" in fields:
-        show_difference(
-            [f"group {domain.ns_group}"] if domain.ns_group else old,
-            [f"group {get_str(fields, 'ns_group')}"],
-        )
-    if not new:
-        return
-    if any(get_str(n, "ip") or get_str(n, "ip6") for n in new):
-        old = [describe_nameserver(n).lower() for n in get_objects(domain.raw, "name_servers")]
-    show_difference(old, [describe_nameserver(n) for n in new])
-    is_elsewhere = not any(OPENPROVIDER in get_str(n, "name").split(".") for n in new)
-    if is_elsewhere and preflight.has_zone(client, str(domain.name)):
+def show_other_nameservers(client: Client, domain: domains.Domain, change: Change) -> None:
+    """Before and after, when this change is about the nameservers."""
+    show_difference(*domains.nameserver_difference(domain, change))
+    if preflight.leaves_zone_unused(client, domain, change):
         show_line(f"{'':7} the DNS zone in this account stays, but is not used there", sys.stderr)
 
 
@@ -156,7 +134,7 @@ def cmd_set(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
     with dnssec_option():
         change = domains.update_domain(domain, values, accept_dnssec=args.accept_dnssec)
-    show_other_nameservers(client, domain, values)
+    show_other_nameservers(client, domain, change)
     run_change(client, args, change, UNKNOWN_COST)
 
 
