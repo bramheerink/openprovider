@@ -7,9 +7,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.client import HTTPException, HTTPResponse
 from typing import Final
@@ -63,6 +63,8 @@ class Change:
     path: str
     body: Mapping[str, object] | None = None
     params: Mapping[str, object] | None = None
+    check: Callable[["Client"], None] | None = field(default=None, compare=False, repr=False)
+    """Called by Client.apply() before it sends anything; it raises an error to stop."""
 
     def __post_init__(self) -> None:
         _validate.api_path(self.path)
@@ -99,7 +101,9 @@ class Client:
         return self.request("GET", path, params)
 
     def apply(self, change: Change) -> JsonObject:
-        """Send a change to the API."""
+        """Send a change to the API, if its own check allows that."""
+        if change.check:
+            change.check(self)
         try:
             return self.request(change.method, change.path, change.params, change.body)
         except (NoAnswerError, UnexpectedResponseError) as e:

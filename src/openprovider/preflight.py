@@ -82,7 +82,7 @@ def registration(
         lambda: _period(client, domain, years),
         lambda: _renewal(client, domain, max_renew),
         lambda: _cost(client, domain, "create", years),
-        lambda: _premium(client, domain, "create", settings),
+        lambda: _premium(client, domain, "create", settings.accept_premium_fee),
         *_settings(client, domain, "create", settings),
     )
 
@@ -109,7 +109,7 @@ def transfer(
         lambda: _elsewhere(client, domain),
         lambda: _renewal(client, domain, max_renew),
         lambda: _cost(client, domain, "transfer"),
-        lambda: _premium(client, domain, "transfer", settings),
+        lambda: _premium(client, domain, "transfer", settings.accept_premium_fee),
         *_settings(client, domain, "transfer", settings),
     )
 
@@ -149,12 +149,24 @@ def trade(
     ]
 
 
-def renewal(client: Client, domain: str, years: int = 1) -> list[Check]:
-    return [_cost(client, domain, "renew", years)]
+def renewal(
+    client: Client, domain: str, years: int = 1, *, accept_premium_fee: Decimal | None = None
+) -> list[Check]:
+    return _run(
+        client,
+        lambda: _cost(client, domain, "renew", years),
+        lambda: _premium(client, domain, "renew", accept_premium_fee, years),
+    )
 
 
-def restoration(client: Client, domain: str) -> list[Check]:
-    return [_cost(client, domain, "restore")]
+def restoration(
+    client: Client, domain: str, *, accept_premium_fee: Decimal | None = None
+) -> list[Check]:
+    return _run(
+        client,
+        lambda: _cost(client, domain, "restore"),
+        lambda: _premium(client, domain, "restore", accept_premium_fee),
+    )
 
 
 def new_zone(client: Client, zone: str) -> list[Check]:
@@ -237,9 +249,10 @@ def _cost(client: Client, domain: str, operation: str, years: int = 1) -> Check:
     return Check("cost", cost.is_affordable, str(cost))
 
 
-def _premium(client: Client, domain: str, operation: str, settings: domains.Settings) -> Check:
-    price, is_premium = domains.get_price(client, domain, operation)
-    accepted = settings.accept_premium_fee
+def _premium(
+    client: Client, domain: str, operation: str, accepted: Decimal | None, years: int = 1
+) -> Check:
+    price, is_premium = domains.get_price(client, domain, operation, years)
     if not is_premium:
         ok = accepted is None
         return Check("premium", ok, "no" if ok else "not a premium name, so there is no fee")

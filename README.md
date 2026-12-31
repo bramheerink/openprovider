@@ -55,7 +55,10 @@ Results are filtered and sorted on the **renewal** price, so a 0.99 first year t
 renews at 30 does not show up. Extensions are filtered on price before availability is
 checked. Premium names are left out unless you pass `--premium`; their renewal price is
 shown as unknown, `openprovider price` looks it up. To register one, agree to its price
-with `openprovider register ... --accept-premium 250`.
+with `openprovider register ... --accept-premium 250`. Without the exact price nothing is sent,
+also not with `-y`; the same goes for `transfer`, `renew` and `restore`. In your own code,
+`client.apply()` raises `PremiumNameError` for changes made with the `domains` module. The
+`api` module and `openprovider api` and `raw` send what you give them, without this check.
 
 `openprovider register` shows the live renewal price of that exact name before asking.
 With `--max-renew` it refuses when renewal costs more.

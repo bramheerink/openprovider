@@ -207,12 +207,14 @@ def add_domain_commands(command: AddCommand) -> None:
     p = command("renew", domain.cmd_renew, "renew a domain")
     p.add_argument("domain")
     p.add_argument("--period", type=int, default=1, help="years")
+    add_accept_premium(p)
     p = command("delete", domain.cmd_delete, "give up a domain")
     p.add_argument("domain")
     p.add_argument("--skip-quarantine", action="store_true", help="no chance to restore it")
     p.add_argument("--force", action="store_true", help="even when it has glue records")
     p = command("restore", domain.cmd_restore, "take back a deleted domain; shows what that costs")
     p.add_argument("domain")
+    add_accept_premium(p)
     p = command("retry", domain.cmd_retry, "try the last operation again after it failed")
     p.add_argument("domain")
     p.add_argument("--auth-code", help="for a failed transfer; - reads it from stdin")
@@ -342,6 +344,10 @@ def add_max_renew(parser: argparse.ArgumentParser) -> None:
 
 def add_new_domain_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--privacy", action="store_true", help="hide the contacts from WHOIS")
+    add_accept_premium(parser)
+
+
+def add_accept_premium(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--accept-premium",
         type=amount,
