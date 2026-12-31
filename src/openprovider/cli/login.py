@@ -1,4 +1,4 @@
-"""How op gets the credentials it logs in with."""
+"""How openprovider gets the credentials it logs in with."""
 
 import argparse
 import getpass

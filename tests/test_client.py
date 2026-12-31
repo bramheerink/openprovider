@@ -55,13 +55,18 @@ def test_all_pages_in_order(api: FakeApi, client: Client) -> None:
 
 
 def test_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in ("OP_USERNAME", "OP_PASSWORD", "OP_IP", "OP_API"):
+    for key in (
+        "OPENPROVIDER_USERNAME",
+        "OPENPROVIDER_PASSWORD",
+        "OPENPROVIDER_IP",
+        "OPENPROVIDER_API",
+    ):
         monkeypatch.delenv(key, raising=False)
     path = tmp_path / "credentials"
     with pytest.raises(ConfigError):
         load_config(path)
-    path.write_text("# comment=1\nOP_USERNAME=me\nOP_PASSWORD='p=w'\n")
-    monkeypatch.setenv("OP_USERNAME", "env")
+    path.write_text("# comment=1\nOPENPROVIDER_USERNAME=me\nOPENPROVIDER_PASSWORD='p=w'\n")
+    monkeypatch.setenv("OPENPROVIDER_USERNAME", "env")
     config = load_config(path)
     assert (config.username, config.password) == ("env", "p=w")
     assert "p=w" not in repr(config)

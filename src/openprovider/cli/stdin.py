@@ -1,4 +1,4 @@
-"""What op reads from standard input."""
+"""What openprovider reads from standard input."""
 
 import getpass
 import sys

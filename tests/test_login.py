@@ -17,7 +17,7 @@ def home(api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for key in KEYS:
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("OP_API", api.url)
+    monkeypatch.setenv("OPENPROVIDER_API", api.url)
     api.objects["/resellers"] = {"balance": 5}
     return tmp_path
 
@@ -78,13 +78,15 @@ def test_nobody_to_ask(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFi
 @pytest.mark.parametrize(("answer", "is_stored"), [("y", True), ("", False)])
 def test_new_login(terminal: Start, credentials: Path, answer: str, is_stored: bool) -> None:
     credentials.parent.mkdir(parents=True)
-    credentials.write_text("# mine\nOP_USERNAME=old\nOP_PASSWORD=old\nOP_IP=192.0.2.1\n")
+    credentials.write_text(
+        "# mine\nOPENPROVIDER_USERNAME=old\nOPENPROVIDER_PASSWORD=old\nOPENPROVIDER_IP=192.0.2.1\n"
+    )
     credentials.chmod(0o600)
     terminal(f"user\n{answer}\n", "secret")
     cli.main(["login", "--new"])
     text = credentials.read_text()
-    assert text.startswith('OP_USERNAME="user"\n')
-    assert text.endswith("# mine\nOP_IP=192.0.2.1\n")
+    assert text.startswith('OPENPROVIDER_USERNAME="user"\n')
+    assert text.endswith("# mine\nOPENPROVIDER_IP=192.0.2.1\n")
     assert ("secret" in text, "old" in text) == (is_stored, False)
     assert stat.S_IMODE(credentials.stat().st_mode) == 0o600
 
@@ -110,8 +112,8 @@ def test_stored_password_with_odd_characters(home: Path) -> None:
 
 def test_password_command(api: FakeApi, monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
     calls = home / "calls"
-    monkeypatch.setenv("OP_USERNAME", "user")
-    monkeypatch.setenv("OP_PASSWORD_COMMAND", f"sh -c 'echo x >> {calls}; echo secret'")
+    monkeypatch.setenv("OPENPROVIDER_USERNAME", "user")
+    monkeypatch.setenv("OPENPROVIDER_PASSWORD_COMMAND", f"sh -c 'echo x >> {calls}; echo secret'")
     client = Client(load_config())
     assert not calls.exists()
     client.get("resellers")
@@ -121,9 +123,9 @@ def test_password_command(api: FakeApi, monkeypatch: pytest.MonkeyPatch, home: P
 
 @pytest.mark.parametrize("command", ["false", "true", "no-such-command-here", "echo 'open"])
 def test_password_command_that_fails(monkeypatch: pytest.MonkeyPatch, command: str) -> None:
-    monkeypatch.setenv("OP_USERNAME", "user")
-    monkeypatch.setenv("OP_PASSWORD_COMMAND", command)
-    with pytest.raises(ConfigError, match="OP_PASSWORD_COMMAND"):
+    monkeypatch.setenv("OPENPROVIDER_USERNAME", "user")
+    monkeypatch.setenv("OPENPROVIDER_PASSWORD_COMMAND", command)
+    with pytest.raises(ConfigError, match="OPENPROVIDER_PASSWORD_COMMAND"):
         Client(load_config()).login()
 
 
@@ -131,10 +133,10 @@ def test_environment_replaces_the_password_of_the_file(
     monkeypatch: pytest.MonkeyPatch, home: Path
 ) -> None:
     path = home / "credentials"
-    path.write_text("OP_USERNAME=user\nOP_PASSWORD_COMMAND=false\n")
-    monkeypatch.setenv("OP_PASSWORD", "secret")
+    path.write_text("OPENPROVIDER_USERNAME=user\nOPENPROVIDER_PASSWORD_COMMAND=false\n")
+    monkeypatch.setenv("OPENPROVIDER_PASSWORD", "secret")
     assert load_config(path).password == "secret"
-    monkeypatch.setenv("OP_PASSWORD_COMMAND", "true")
+    monkeypatch.setenv("OPENPROVIDER_PASSWORD_COMMAND", "true")
     with pytest.raises(ConfigError, match="not both"):
         load_config(path)
 

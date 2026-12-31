@@ -1,4 +1,4 @@
-"""The commands and options of op."""
+"""The commands and options of openprovider."""
 
 import argparse
 import sys
@@ -67,7 +67,9 @@ class Parser(argparse.ArgumentParser):
 
 def build_parser() -> argparse.ArgumentParser:
     # Without abbreviations: "--s" must not quietly mean --skip-quarantine.
-    parser = Parser(prog="op", description="Openprovider command line tool", allow_abbrev=False)
+    parser = Parser(
+        prog="openprovider", description="Openprovider command line tool", allow_abbrev=False
+    )
     add_global_options(parser, default=False)
     parser.add_argument("--version", action="version", version=f"%(prog)s {package_version()}")
     commands = parser.add_subparsers(metavar="command", required=True)
@@ -174,7 +176,9 @@ def add_domain_commands(command: AddCommand) -> None:
     p.add_argument("domain")
     p.add_argument("nameservers", nargs="*")
     p = command(
-        "set", domain.cmd_set, "update domain fields: op set example.com owner_handle=XX123"
+        "set",
+        domain.cmd_set,
+        "update domain fields: openprovider set example.com owner_handle=XX123",
     )
     p.add_argument("domain")
     p.add_argument("fields", nargs="+", metavar="field=value")
@@ -211,7 +215,11 @@ def add_zone_commands(command: AddCommand) -> None:
     p = command("dns", zone.cmd_dns, "list the records of a zone")
     p.add_argument("zone")
     p.add_argument("--type")
-    p = command("dns-add", zone.cmd_dns_add, "add a record: op dns-add example.com A www 192.0.2.1")
+    p = command(
+        "dns-add",
+        zone.cmd_dns_add,
+        "add a record: openprovider dns-add example.com A www 192.0.2.1",
+    )
     add_record_arguments(p)
     p.add_argument("value", help=RECORD_VALUE)
     p = command("dns-rm", zone.cmd_dns_rm, "remove records")
@@ -230,13 +238,13 @@ def add_zone_commands(command: AddCommand) -> None:
     p.add_argument("zone")
     command("nsgroups", zone.cmd_nsgroups, "list nameserver groups")
     p = command("nsgroup-add", zone.cmd_nsgroup_add, "create a nameserver group")
-    p.add_argument("name", help="name of the group; op nsgroups lists them")
+    p.add_argument("name", help="name of the group; openprovider nsgroups lists them")
     p.add_argument("nameservers", nargs="+")
     p = command("nsgroup-set", zone.cmd_nsgroup_set, "replace the nameservers of a group")
-    p.add_argument("name", help="name of the group; op nsgroups lists them")
+    p.add_argument("name", help="name of the group; openprovider nsgroups lists them")
     p.add_argument("nameservers", nargs="+")
     p = command("nsgroup-rm", zone.cmd_nsgroup_rm, "remove a nameserver group")
-    p.add_argument("name", help="name of the group; op nsgroups lists them")
+    p.add_argument("name", help="name of the group; openprovider nsgroups lists them")
 
 
 def add_account_commands(command: AddCommand) -> None:
@@ -265,7 +273,9 @@ def add_account_commands(command: AddCommand) -> None:
     p = command("login", login.cmd_login, "log in and cache the token")
     p.add_argument("--new", action="store_true", help="ask for a username and password")
     p = command(
-        "api", account.cmd_api, "every operation of the API: op api ssl.list_orders status=ACT"
+        "api",
+        account.cmd_api,
+        "every operation of the API: openprovider api ssl.list_orders status=ACT",
     )
     p.add_argument("operation", nargs="?", default="", help="section.name; a part lists matches")
     p.add_argument(
@@ -280,7 +290,7 @@ def add_account_commands(command: AddCommand) -> None:
         action="store_true",
         help="print all fields as JSON to fill in, remove from, and pass back with -",
     )
-    p = command("raw", account.cmd_raw, "any API call: op raw GET domains -p limit=5")
+    p = command("raw", account.cmd_raw, "any API call: openprovider raw GET domains -p limit=5")
     p.set_defaults(json=True)
     p.add_argument("method")
     p.add_argument("path")
@@ -332,7 +342,7 @@ def add_settings(parser: argparse.ArgumentParser, others: str = "the owner") -> 
         action="extend",
         default=[],
         metavar="name=value",
-        help="extra data the extension asks for, see op requirements",
+        help="extra data the extension asks for, see openprovider requirements",
     )
 
 

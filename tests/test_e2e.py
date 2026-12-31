@@ -1,4 +1,4 @@
-"""Every op command, from arguments through the library to HTTP and back.
+"""Every openprovider command, from arguments through the library to HTTP and back.
 
 Add a command or a public library function without a case here and the last tests fail.
 """
@@ -241,9 +241,9 @@ LIVE = [
 @pytest.fixture
 def account(api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeApi:
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("OP_USERNAME", "user")
-    monkeypatch.setenv("OP_PASSWORD", "secret")
-    monkeypatch.setenv("OP_API", api.url)
+    monkeypatch.setenv("OPENPROVIDER_USERNAME", "user")
+    monkeypatch.setenv("OPENPROVIDER_PASSWORD", "secret")
+    monkeypatch.setenv("OPENPROVIDER_API", api.url)
     domain: dict[str, object] = {
         "id": 7,
         "domain": {"name": "example", "extension": "com"},
@@ -295,7 +295,7 @@ def account(api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fa
 
 
 def run_op(*arguments: str, stdin: str = "") -> str:
-    """Run op as its own process, without a terminal, and return standard output."""
+    """Run openprovider as its own process, without a terminal, and return standard output."""
     command = [sys.executable, "-m", "openprovider", *arguments]
     return subprocess.run(
         command, check=True, capture_output=True, text=True, input=stdin, timeout=60
@@ -405,7 +405,7 @@ def test_every_example_is_accepted() -> None:
     parser = build_parser()
     for command, example in EXAMPLES.items():
         program, *arguments = shlex.split(example.partition(" > ")[0])
-        assert (program, arguments[0]) == ("op", command)
+        assert (program, arguments[0]) == ("openprovider", command)
         parser.parse_args(arguments)
 
 

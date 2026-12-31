@@ -1,4 +1,4 @@
-"""op - command line tool for the Openprovider API.
+"""openprovider - command line tool for the Openprovider API.
 
 Commands that change something show the request and ask first."""
 
@@ -24,7 +24,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         args.function(connect(), args)
         sys.stdout.flush()
     except BrokenPipeError:
-        # The reader stopped early, as in "op domains | head". Python would fail
+        # The reader stopped early, as in "openprovider domains | head". Python would fail
         # again when it flushes standard output at exit.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         sys.exit(EXIT_BROKEN_PIPE)

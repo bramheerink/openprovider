@@ -247,9 +247,16 @@ def test_wrong_settings(settings: dict[str, str]) -> None:
 
 
 def test_credentials_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in ("OP_USERNAME", "OP_PASSWORD", "OP_IP", "OP_API"):
+    for key in (
+        "OPENPROVIDER_USERNAME",
+        "OPENPROVIDER_PASSWORD",
+        "OPENPROVIDER_IP",
+        "OPENPROVIDER_API",
+    ):
         monkeypatch.delenv(key, raising=False)
     path = tmp_path / "credentials"
-    path.write_text("# comment\nexport OP_USERNAME='ann'\nOP_PASSWORD=ends-with-quote\"\n")
+    path.write_text(
+        "# comment\nexport OPENPROVIDER_USERNAME='ann'\nOPENPROVIDER_PASSWORD=ends-with-quote\"\n"
+    )
     config = load_config(path)
     assert (config.username, config.password) == ("ann", 'ends-with-quote"')

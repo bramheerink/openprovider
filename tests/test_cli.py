@@ -12,9 +12,9 @@ from openprovider.cli.parser import build_parser
 @pytest.fixture(autouse=True)
 def environment(api: FakeApi, tmp_path: object, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("OP_USERNAME", "user")
-    monkeypatch.setenv("OP_PASSWORD", "secret")
-    monkeypatch.setenv("OP_API", api.url)
+    monkeypatch.setenv("OPENPROVIDER_USERNAME", "user")
+    monkeypatch.setenv("OPENPROVIDER_PASSWORD", "secret")
+    monkeypatch.setenv("OPENPROVIDER_API", api.url)
     api.objects["/domains/additional-data"] = []
     api.objects["/customers/XX1"] = {"handle": "XX1"}
     api.objects["/resellers"] = {"balance": 100}

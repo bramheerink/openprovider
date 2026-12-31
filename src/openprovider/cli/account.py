@@ -50,7 +50,7 @@ def cmd_api(client: Client, args: argparse.Namespace) -> None:
     if function is None:
         found = {n: f for n, f in available.items() if n.startswith(args.operation)}
         if not found or args.values:
-            raise ValueError(f"no operation {args.operation!r}; op api lists them")
+            raise ValueError(f"no operation {args.operation!r}; openprovider api lists them")
         for name, function in found.items():
             print(f"{name:45} {operations.summary(function)}")
         return
@@ -99,7 +99,7 @@ def cmd_contact_add(client: Client, args: argparse.Namespace) -> None:
 def cmd_contact_set(client: Client, args: argparse.Namespace) -> None:
     changed = details(args)
     if changed == customers.Details():
-        raise ValueError("nothing to change; see op contact-set --help")
+        raise ValueError("nothing to change; see openprovider contact-set --help")
     run_change(
         client,
         args,

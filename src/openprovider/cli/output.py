@@ -1,4 +1,4 @@
-"""What op prints: results on standard output, everything else on standard error."""
+"""What openprovider prints: results on standard output, everything else on standard error."""
 
 import argparse
 import json
