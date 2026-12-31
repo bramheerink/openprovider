@@ -20,6 +20,8 @@ MAX_TTL: Final = 2**31 - 1
 MAX_NAME_LENGTH: Final = 253
 LABEL: Final = re.compile(r"(?!-)[a-z0-9-]{1,63}(?<!-)")
 RECORD_LABEL: Final = re.compile(r"(?!-)[a-z0-9_-]{1,63}(?<!-)")
+URL_TEXT: Final = re.compile(r"[!-\"$-\[\]-~]+")  # printable ASCII without # and backslash
+CONTROL_CHARACTER: Final = re.compile(r"[\x00-\x1f\x7f]")
 # Python follows the IDNA standard of 2003. The one of 2008 treats these characters
 # differently, so converting them could give someone else's domain.
 AMBIGUOUS: Final = frozenset("ßς\u200c\u200d")
@@ -49,6 +51,14 @@ def host_name(text: str) -> str:
     labels = name.split(".")
     if len(labels) < 2 or labels[-1].isdigit() or not all(map(RECORD_LABEL.fullmatch, labels)):
         raise InvalidInputError(f"not a full host name, as in mail.example.com: {text!r}")
+    return name
+
+
+def extension(text: str) -> str:
+    """Without a dot in front: ".co.uk" is "co.uk"."""
+    name = _ascii_name(text.strip().removeprefix("."), "extension")
+    if not all(map(LABEL.fullmatch, name.split("."))):
+        raise InvalidInputError(f"not an extension: {text!r}")
     return name
 
 
@@ -114,6 +124,11 @@ def one_of(value: str, allowed: Collection[str], what: str) -> str:
 def text(value: str, what: str) -> str:
     if not value.strip():
         raise InvalidInputError(f"{what} is empty")
+    return printable(value, what)
+
+
+def printable(value: str, what: str) -> str:
+    """Text on one line; may be empty."""
     if not value.isprintable():
         raise InvalidInputError(f"{what} has a line break or another control character")
     return value
@@ -121,7 +136,7 @@ def text(value: str, what: str) -> str:
 
 def email(value: str) -> str:
     user, _, host = value.rpartition("@")
-    if not re.fullmatch(r"[^@\s]+", user) or host != host.strip():
+    if not re.fullmatch(r"[^@\s]+", user) or host != host.strip() or not value.isprintable():
         raise InvalidInputError(f"not an email address: {value!r}")
     domain_name(host, "email address")
     return value
@@ -147,7 +162,12 @@ def api_path(path: str) -> str:
 
     An empty part comes from an empty name: DELETE customers/ is not about one customer.
     """
-    parts = unquote(path.partition("?")[0]).removeprefix("/").split("/")
-    if {"", ".", ".."} & set(parts) or re.search(r"[\s#]", path):
+    decoded = unquote(path.partition("?")[0])
+    parts = decoded.removeprefix("/").split("/")
+    if (
+        {"", ".", ".."} & set(parts)
+        or not URL_TEXT.fullmatch(path)
+        or CONTROL_CHARACTER.search(decoded)
+    ):
         raise InvalidInputError(f"not an API path: {path!r}")
     return path

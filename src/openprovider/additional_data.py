@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from . import api
+from . import _validate, api
 from ._json import JsonObject, get_objects, get_str
 from .api.domains import DomainAdditionalData
 from .client import Client
@@ -34,14 +34,16 @@ def get_additional_data(
 ) -> list[Specification]:
     """What to send with the domain. operation is "create" or "transfer"."""
     found = api.domains.get_additional_data(
-        client, domain_extension=extension.lstrip("."), operation=operation
+        client, domain_extension=_validate.extension(extension), operation=operation
     )
     return [_parse(r) for r in found]
 
 
 def get_customer_additional_data(client: Client, extension: str) -> list[Specification]:
     """What the owner's contact handle must have."""
-    found = api.domains.get_customer_additional_data(client, domain_extension=extension.lstrip("."))
+    found = api.domains.get_customer_additional_data(
+        client, domain_extension=_validate.extension(extension)
+    )
     return [_parse(r) for r in found]
 
 

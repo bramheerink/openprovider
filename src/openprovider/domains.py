@@ -420,6 +420,8 @@ class Settings:
             _validate.one_of(self.autorenew, AUTORENEW, "autorenew")
         if self.ns_group is not None:
             _validate.text(self.ns_group, "nameserver group")
+        for name, value in self.additional_data.items():
+            _validate.printable(value, _validate.printable(name, "the name of extra data"))
         fee = self.accept_premium_fee
         if fee is not None and not (fee.is_finite() and fee > 0):
             raise InvalidInputError(f"not a price to agree to: {fee}")

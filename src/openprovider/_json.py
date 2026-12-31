@@ -1,6 +1,7 @@
 """Checked access to decoded JSON."""
 
 from collections.abc import Mapping
+from decimal import Decimal, InvalidOperation
 
 from .errors import UnexpectedResponseError
 
@@ -48,6 +49,20 @@ def get_strings(data: Mapping[str, object], key: str) -> tuple[str, ...]:
 def get_str(data: Mapping[str, object], key: str) -> str:
     value = data.get(key)
     return "" if value is None else str(value)
+
+
+def get_decimal(data: Mapping[str, object], key: str) -> Decimal | None:
+    """An amount; None when missing or empty."""
+    text = get_str(data, key)
+    if not text:
+        return None
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        value = Decimal("NaN")
+    if not value.is_finite():
+        raise UnexpectedResponseError(f"{key}: expected a number, got {text!r:.200}")
+    return value
 
 
 def get_int(data: Mapping[str, object], key: str, default: int | None = None) -> int:

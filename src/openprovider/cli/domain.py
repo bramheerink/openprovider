@@ -6,7 +6,7 @@ import sys
 from .. import api, domains, operations, preflight
 from .._json import JsonObject, get_objects, get_str
 from ..client import Client
-from .output import NO_COST, UNKNOWN_COST, require, run_change, show_json, show_object
+from .output import NO_COST, UNKNOWN_COST, require, run_change, show_json, show_line, show_object
 from .stdin import read_auth_code
 
 
@@ -69,11 +69,11 @@ def cmd_domains(client: Client, args: argparse.Namespace) -> None:
     if args.json:
         return show_json([d.raw for d in rows])
     for d in rows:
-        print(
+        show_line(
             f"{d.name!s:35} {d.status:5} exp {d.expires}  autorenew={d.autorenew}  "
             f"ns={d.ns_group or ','.join(d.nameservers)}"
         )
-    print(f"{len(rows)} domains", file=sys.stderr)
+    show_line(f"{len(rows)} domains", sys.stderr)
 
 
 def cmd_domain(client: Client, args: argparse.Namespace) -> None:
@@ -88,7 +88,7 @@ def cmd_ns(client: Client, args: argparse.Namespace) -> None:
     if args.json:
         return show_json(nameservers)
     for n in nameservers:
-        print(get_str(n, "name"), get_str(n, "ip"), get_str(n, "ip6"))
+        show_line(" ".join(get_str(n, key) for key in ("name", "ip", "ip6")))
 
 
 def cmd_set(client: Client, args: argparse.Namespace) -> None:
@@ -123,7 +123,7 @@ def cmd_privacy(client: Client, args: argparse.Namespace) -> None:
             )
         state = "on" if domain.is_private_whois_enabled else "off"
         note = "" if domain.is_private_whois_allowed else f"  (not for .{domain.name.extension})"
-        print(f"{domain.name}: {state}{note}")
+        show_line(f"{domain.name}: {state}{note}")
         return
     enabled = args.value == "on"
     cost = UNKNOWN_COST if enabled else NO_COST
@@ -145,7 +145,7 @@ def cmd_renew(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_delete(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
-    print(f"{domain.name}: paid until {domain.expires}", file=sys.stderr)
+    show_line(f"{domain.name}: paid until {domain.expires}", sys.stderr)
     change = domains.delete_domain(domain, skip_quarantine=args.skip_quarantine, force=args.force)
     run_change(client, args, change, NO_COST)
 

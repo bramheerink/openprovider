@@ -6,12 +6,12 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from typing import Final
 
-from .. import additional_data, domains, tlds
+from .. import _validate, additional_data, domains, tlds
 from ..client import Client
 from ..errors import InvalidInputError
 from ..search import Criteria, Offer, Progress, TooManyChecksError, search
 from .domain import register, settings
-from .output import show_json, show_object
+from .output import show_json, show_line, show_object
 from .stdin import ask, is_yes, words
 
 CLEAR_LINE: Final = "\r\x1b[K"
@@ -55,7 +55,7 @@ def choose(offers: Sequence[Offer]) -> list[Offer]:
 def cmd_search(client: Client, args: argparse.Namespace) -> None:
     check_register_options(args)
     criteria = Criteria(
-        tlds=tuple(t.lstrip(".").lower() for t in args.tld),
+        tlds=tuple(args.tld),
         max_tld_length=None if args.tld else args.max_tld_length,
         max_renew=args.max_renew,
         max_first_year=args.max_first_year,
@@ -89,19 +89,21 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
             ]
         )
     if offers:
-        print(f"{'DOMAIN':25} {'RENEWAL/YR':>14} {'FIRST YEAR':>14}")
+        show_line(f"{'DOMAIN':25} {'RENEWAL/YR':>14} {'FIRST YEAR':>14}")
     for o in offers:
         notes = ["premium"] if o.is_premium else []
         if o.tld.min_years > 1:
             notes.append(f"min. {o.tld.min_years} years")
         renewal = o.renew or "unknown"
-        print(f"{o.name!s:25} {renewal!s:>14} {o.first_year!s:>14}  {', '.join(notes)}".rstrip())
+        show_line(
+            f"{o.name!s:25} {renewal!s:>14} {o.first_year!s:>14}  {', '.join(notes)}".rstrip()
+        )
     restricted = {o.tld.name: o.tld.restrictions for o in offers if o.tld.restrictions}
     if restricted:
         print("\nConditions:")
     for name, restrictions in restricted.items():
-        print(f"  .{name}: {' '.join(restrictions)}")
-    print(f"{len(offers)} free", file=sys.stderr)
+        show_line(f"  .{name}: {' '.join(restrictions)}")
+    show_line(f"{len(offers)} free", sys.stderr)
     if args.register and offers:
         for offer in choose(offers):
             print(f"\n{offer.name}", file=sys.stderr)
@@ -127,7 +129,7 @@ def cmd_check(client: Client, args: argparse.Namespace) -> None:
         )
     for a in rows:
         premium = "premium " if a.is_premium else ""
-        print(f"{a.name!s:35} {a.status:10} {a.price or ''!s:>12}  {premium}{a.reason}")
+        show_line(f"{a.name!s:35} {a.status:10} {a.price or ''!s:>12}  {premium}{a.reason}")
 
 
 def describe_quote(domain: str, quote: domains.Quote) -> str:
@@ -150,7 +152,10 @@ def extension_quotes(client: Client, names: Sequence[str]) -> dict[str, domains.
 
 def cmd_price(client: Client, args: argparse.Namespace) -> None:
     # "li" and ".co.uk" are extensions; "co.uk" would be the name "co" in .uk.
-    names = [w.lower() if "." in w else f".{w.lower()}" for w in words(args.domains)]
+    names = [
+        w.lower() if "." in w.lstrip(".") and w[0] != "." else f".{_validate.extension(w)}"
+        for w in words(args.domains)
+    ]
     normal = extension_quotes(client, [n[1:] for n in names if n.startswith(".")])
     quotes = {n: normal.get(n) or domains.get_quote(client, n) for n in names}
     if args.json:
@@ -167,7 +172,7 @@ def cmd_price(client: Client, args: argparse.Namespace) -> None:
             ]
         )
     for domain, quote in quotes.items():
-        print(describe_quote(domain, quote))
+        show_line(describe_quote(domain, quote))
 
 
 def cmd_tld(client: Client, args: argparse.Namespace) -> None:
@@ -175,12 +180,12 @@ def cmd_tld(client: Client, args: argparse.Namespace) -> None:
 
 
 def show_requirements(title: str, found: Sequence[additional_data.Specification]) -> None:
-    print(f"{title}:" if found else f"{title}: nothing extra")
+    show_line(f"{title}:" if found else f"{title}: nothing extra")
     for r in found:
         note = "required" if r.required else "optional"
-        print(f"  {r.name} ({note}) {r.description}".rstrip())
+        show_line(f"  {r.name} ({note}) {r.description}".rstrip())
         for value, meaning in r.options.items():
-            print(f"    {value}" + (f": {meaning}" if meaning != value else ""))
+            show_line(f"    {value}" + (f": {meaning}" if meaning != value else ""))
 
 
 def cmd_requirements(client: Client, args: argparse.Namespace) -> None:

@@ -64,6 +64,9 @@ class Details:
             value = getattr(self, name)
             if value:  # empty clears the field
                 _validate.text(value, name.replace("_", " "))
+        if self.comments is not None:  # the only one that may have several lines
+            for line in self.comments.splitlines():
+                _validate.printable(line.replace("\t", " "), "comments")
 
 
 def _parse(raw: JsonObject) -> Customer:
@@ -94,6 +97,8 @@ def create_customer(
     """Add a contact. Applying the change returns its handle."""
     _validate.text(first_name, "first name")
     _validate.text(last_name, "last name")
+    if company is not None:
+        _validate.printable(company, "company")
     missing = [name for name in REQUIRED if not getattr(details, name)]
     if missing:
         raise InvalidInputError(f"missing: {', '.join(missing)}")
@@ -157,7 +162,7 @@ def _merged(current: JsonObject, key: str, new: JsonObject) -> JsonObject | None
 
 def parse_phone(text: str) -> JsonObject:
     """Split "+31 20 1234567" into the parts the API wants."""
-    match = re.fullmatch(r"(\+\d{1,3})[ .-](\d+)[ .-](\d[\d -]*)", text.strip())
+    match = re.fullmatch(r"(\+\d{1,3})[ .-](\d+)[ .-](\d[\d -]*)", text.strip(), re.ASCII)
     if not match:
         raise InvalidInputError(f'write the phone number as "+31 20 1234567", not {text!r}')
     country, area, subscriber = match.groups()

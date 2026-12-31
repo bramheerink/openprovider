@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from conftest import FakeApi
+from conftest import FakeApi, tld
 
 from openprovider import (
     Change,
@@ -14,6 +14,7 @@ from openprovider import (
     Config,
     ConfigError,
     InvalidInputError,
+    UnexpectedResponseError,
     additional_data,
     api,
     customers,
@@ -22,9 +23,13 @@ from openprovider import (
     load_config,
     operations,
     search,
+    tlds,
 )
+from openprovider._json import get_decimal
+from openprovider._validate import api_path, extension
 from openprovider.customers import Customer, Details
 from openprovider.domains import Domain, DomainName, Settings
+from openprovider.money import parse_price
 
 OWNER = Settings(owner="XX1")
 DOMAIN = Domain(
@@ -277,3 +282,99 @@ def test_credentials_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     )
     config = load_config(path)
     assert (config.username, config.password) == ("ann", 'ends-with-quote"')
+
+
+@pytest.mark.parametrize(
+    ("text", "name"), [("li", "li"), (".CO.UK", "co.uk"), ("рф", "xn--p1ai"), (" li ", "li")]
+)
+def test_extension(text: str, name: str) -> None:
+    assert extension(text) == name
+
+
+@pytest.mark.parametrize("text", ["", ".", "..", "li?a=b", "li/x", "a..b", "l\x1bi", "l\\i", "*"])
+def test_not_an_extension(client: Client, api: FakeApi, text: str) -> None:
+    for ask in (
+        lambda: tlds.get_tld(client, text),
+        lambda: tlds.list_tlds(client, [text]),
+        lambda: additional_data.get_additional_data(client, text),
+        lambda: additional_data.get_customer_additional_data(client, text),
+        lambda: search.search(client, ["a"], search.Criteria(tlds=(text,))),
+    ):
+        with pytest.raises(InvalidInputError):
+            ask()
+    assert api.logins == 0
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "a\x00",
+        "a\x7f",
+        "a\r\nb",
+        "a/é",
+        "a?x=é",
+        "a\\..\\b",
+        "a/%0d%0aX",
+        "a/%00",
+        "a/%2e%2e",
+        "a#b",
+    ],
+)
+def test_not_an_api_path(path: str) -> None:
+    with pytest.raises(InvalidInputError):
+        api_path(path)
+
+
+@pytest.mark.parametrize("path", ["domains?q=a%20b&x=[1]", "dns/nameservers/groups/my%20group"])
+def test_api_path(path: str) -> None:
+    assert api_path(path) == path
+
+
+ARABIC_FIVE = "\N{ARABIC-INDIC DIGIT FIVE}"
+CONTROL = "x\x1b[2J"
+FULL = Details(
+    email="a@b.nl", phone="+31 20 1234", street="s", number="1", zipcode="1", city="c", country="NL"
+)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: Details(email=f"{CONTROL}@example.com"),
+        lambda: Details(comments=CONTROL),
+        lambda: Details(phone=f"+31 20 {ARABIC_FIVE}"),
+        lambda: customers.create_customer("a", "b", FULL, CONTROL),
+        lambda: dns.create_zone("example.com", CONTROL),
+        lambda: dns.create_zone("example.com", ""),
+        lambda: dns.make_record(
+            "example.com", "SRV", "_a._tcp", f"{ARABIC_FIVE} 5 a.example.com", priority=1
+        ),
+        lambda: Settings(owner="XX1", additional_data={"a": CONTROL}),
+        lambda: Settings(owner="XX1", additional_data={CONTROL: "a"}),
+    ],
+)
+def test_odd_characters(make: Callable[[], object]) -> None:
+    with pytest.raises(InvalidInputError):
+        make()
+
+
+def test_comments_may_have_several_lines() -> None:
+    assert Details(comments="one\n\ttwo\n").comments == "one\n\ttwo\n"
+
+
+@pytest.mark.parametrize("amount", [float("nan"), float("inf"), -1, True, "5"])
+def test_not_a_price(amount: object) -> None:
+    with pytest.raises(UnexpectedResponseError):
+        parse_price({"reseller": {"price": amount, "currency": "EUR"}})
+
+
+@pytest.mark.parametrize("text", ["21%", "NaN", "Infinity", "1,5"])
+def test_not_a_number(text: str) -> None:
+    with pytest.raises(UnexpectedResponseError):
+        get_decimal({"balance": text}, "balance")
+
+
+def test_an_extension_is_sold_for_at_least_a_year(client: Client, api: FakeApi) -> None:
+    api.tlds = [tld("aa", 1, 1, min_years=0)]
+    with pytest.raises(UnexpectedResponseError):
+        tlds.list_tlds(client)

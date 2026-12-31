@@ -6,7 +6,7 @@ import sys
 from .. import dns, preflight
 from .._json import get_objects, get_str
 from ..client import Client
-from .output import NO_COST, require, run_change, show_json
+from .output import NO_COST, require, run_change, show_json, show_line
 
 
 def cmd_zones(client: Client, args: argparse.Namespace) -> None:
@@ -14,7 +14,7 @@ def cmd_zones(client: Client, args: argparse.Namespace) -> None:
     if args.json:
         return show_json(rows)
     for z in rows:
-        print(f"{get_str(z, 'name'):35} {get_str(z, 'type'):7} {get_str(z, 'provider')}")
+        show_line(f"{get_str(z, 'name'):35} {get_str(z, 'type'):7} {get_str(z, 'provider')}")
 
 
 def cmd_dns(client: Client, args: argparse.Namespace) -> None:
@@ -25,7 +25,7 @@ def cmd_dns(client: Client, args: argparse.Namespace) -> None:
         return show_json([r.raw for r in rows])
     for r in sorted(rows, key=lambda r: (r.type, r.name)):
         priority = "" if r.priority is None else r.priority
-        print(f"{r.type:6} {r.name or dns.APEX:30} {r.ttl:>6} {priority:>3}  {r.value}")
+        show_line(f"{r.type:6} {r.name or dns.APEX:30} {r.ttl:>6} {priority:>3}  {r.value}")
 
 
 def cmd_dns_add(client: Client, args: argparse.Namespace) -> None:
@@ -38,7 +38,7 @@ def cmd_dns_rm(client: Client, args: argparse.Namespace) -> None:
     found = dns.find_records(client, args.zone, args.type, args.name, args.value)
     if len(found) > 1 and not args.all:
         for r in found:
-            print("  ", r, file=sys.stderr)
+            show_line(f"   {r}", sys.stderr)
         raise ValueError(f"{len(found)} records match; give the value or pass --all")
     run_change(client, args, dns.remove_records(args.zone, found), NO_COST)
 
@@ -57,7 +57,7 @@ def cmd_dns_set(client: Client, args: argparse.Namespace) -> None:
         dns.make_record(args.zone, args.type, args.name, v, ttl(v), args.prio) for v in args.values
     ]
     if dns.difference(old, new) == ([], []):
-        print("nothing to change", file=sys.stderr)
+        show_line("nothing to change", sys.stderr)
         return
     change = dns.replace_records(args.zone, old, new)
     require(preflight.replaced_records(client, args.zone, old, new))
@@ -71,7 +71,7 @@ def cmd_zone_create(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_zone_rm(client: Client, args: argparse.Namespace) -> None:
     count = len(dns.list_zone_records(client, args.zone))
-    print(f"{dns.zone_name(args.zone)}: {count} records will be lost", file=sys.stderr)
+    show_line(f"{dns.zone_name(args.zone)}: {count} records will be lost", sys.stderr)
     run_change(client, args, dns.delete_zone(args.zone), NO_COST)
 
 
@@ -81,7 +81,7 @@ def cmd_nsgroups(client: Client, args: argparse.Namespace) -> None:
         return show_json(rows)
     for g in rows:
         names = " ".join(get_str(n, "name") for n in get_objects(g, "name_servers"))
-        print(f"{get_str(g, 'ns_group'):25} {names}")
+        show_line(f"{get_str(g, 'ns_group'):25} {names}")
 
 
 def cmd_nsgroup_add(client: Client, args: argparse.Namespace) -> None:

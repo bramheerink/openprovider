@@ -109,8 +109,9 @@ def search(
     """
     _validate.timeout(timeout)
     names = list(dict.fromkeys(n for p in patterns for n in expand(p, max_checks)))
-    listed = list_tlds(client, criteria.tlds, refresh=refresh)
-    unknown = set(criteria.tlds) - {t.name for t in listed}
+    chosen = [_validate.extension(t) for t in criteria.tlds]
+    listed = list_tlds(client, chosen, refresh=refresh)
+    unknown = set(chosen) - {t.name for t in listed}
     if unknown:
         raise InvalidInputError(f"Openprovider does not sell: {', '.join(sorted(unknown))}")
     tlds = {t.name: t for t in select_tlds(listed, criteria)}
