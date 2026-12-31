@@ -84,15 +84,25 @@ def test_names_of_one_extension_share_requests(
     assert [str(a.name) for a in found if a.is_unknown] == ["n3.aa"]
 
 
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        (500, {"code": CODE_CALLS_LIMIT, "desc": "Calls limit has been reached"}),
+        (429, {"code": 0, "desc": "Calls limit has been reached"}),
+    ],
+)
 def test_calls_limit_is_not_answered_with_more_calls(
-    api: FakeApi, client: Client, monkeypatch: pytest.MonkeyPatch
+    api: FakeApi,
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    refusal: tuple[int, dict[str, object]],
 ) -> None:
     calls = 0
 
     def check(wanted: list[dict[str, str]]) -> tuple[int, dict[str, object]]:
         nonlocal calls
         calls += 1
-        return 500, {"code": CODE_CALLS_LIMIT, "desc": "Calls limit has been reached"}
+        return refusal
 
     monkeypatch.setattr(api, "check", check)
     with pytest.raises(ApiError, match="Calls limit"):
