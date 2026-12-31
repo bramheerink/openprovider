@@ -2,7 +2,7 @@
 
 Python library and command line tool (`op`) for the
 [Openprovider](https://www.openprovider.com) REST API: search and register
-domains, and manage nameservers, DNS and contacts. No dependencies, Python 3.11+.
+domains, and manage nameservers, DNS and contacts. No dependencies, Python 3.12+.
 
 This is not an official Openprovider project.
 
@@ -78,7 +78,12 @@ op dns-add example.com MX @ mx.example.net --prio 10
 op dns-set example.com A @ 192.0.2.1     # replace all A records at @
 op dns-rm  example.com TXT _old "value"  # --all removes every match
 
-op raw GET domains -p limit=5            # anything else in the API
+op api                                   # every operation of the API ...
+op api ssl                               # ... or one section
+op api domains.suggest_names --describe  # its fields
+op api domains.suggest_names name=example limit=5
+op api customers.create_customer - < owner.json
+op raw GET domains -p limit=5            # any path, exactly as you type it
 ```
 
 Every command that changes something prints the request and asks
@@ -115,6 +120,18 @@ print(change.method, change.path, change.body)
 client.apply(change)
 ```
 
+The modules `domains`, `dns`, `tlds` and `search` make common tasks easy. The
+`openprovider.api` package has every operation of the API, typed and documented,
+with one module per section:
+
+```python
+from openprovider import Client, api
+
+client = Client()
+orders = api.ssl.list_orders(client, status="ACT")  # all pages
+client.apply(api.customers.update_customer("XX123456-NL", vat="NL123456789B01"))
+```
+
 Every error derives from `openprovider.OpenproviderError`. The package is typed.
 
 ## Development
@@ -123,6 +140,9 @@ Every error derives from `openprovider.OpenproviderError`. The package is typed.
 uv sync
 uv run ruff format --check && uv run ruff check && uv run mypy && uv run pytest
 ```
+
+`src/openprovider/api` is generated. To update it, download the specification and
+run `uv run tools/generate_api.py`.
 
 The tests run against a local fake server and never contact Openprovider.
 `tests/test_e2e.py` runs every `op` command through the whole library, and fails

@@ -37,6 +37,7 @@ class Change:
     method: str
     path: str
     body: Mapping[str, object] | None = None
+    params: Mapping[str, object] | None = None
 
 
 class Client:
@@ -52,7 +53,7 @@ class Client:
 
     def apply(self, change: Change) -> JsonObject:
         """Send a change to the API."""
-        return self.request(change.method, change.path, body=change.body)
+        return self.request(change.method, change.path, change.params, change.body)
 
     def request(
         self,
@@ -61,7 +62,18 @@ class Client:
         params: Mapping[str, object] | None = None,
         body: Mapping[str, object] | None = None,
     ) -> JsonObject:
-        """Call the API and return "data" from the response; logs in when needed."""
+        """Call the API and return "data" from the response, which must be an object."""
+        data = self.call(method, path, params, body)
+        return {} if data is None else as_object(data)
+
+    def call(
+        self,
+        method: str,
+        path: str,
+        params: Mapping[str, object] | None = None,
+        body: Mapping[str, object] | None = None,
+    ) -> object:
+        """Call the API and return "data" from the response as is; logs in when needed."""
         token = self._get_token()
         status, response = self._send(method, path, params, body, token)
         if status == HTTPStatus.UNAUTHORIZED or response.get("code") == CODE_NOT_AUTHENTICATED:
@@ -72,7 +84,7 @@ class Client:
             raise ApiError(status, code, get_str(response, "desc") or str(response))
         for w in get_objects(response, "warnings"):
             log.warning("%s: %s %s", w.get("code"), w.get("desc"), w.get("data") or "")
-        return get_object(response, "data")
+        return response.get("data")
 
     def list_all(self, path: str, params: Mapping[str, object] | None = None) -> list[JsonObject]:
         """All results of a paged endpoint. Pages after the first load in parallel."""

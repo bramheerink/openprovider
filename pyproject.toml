@@ -9,7 +9,7 @@ description = "Python library and command line tool for the Openprovider REST AP
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = []
 keywords = ["openprovider", "domains", "dns", "registrar"]
 classifiers = [
@@ -35,7 +35,7 @@ only-include = ["src", "tests", "README.md", "LICENSE", "credentials.example"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "tools"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -44,7 +44,7 @@ markers = ["live: read-only calls to the real API, with your own credentials"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]

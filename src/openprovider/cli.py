@@ -14,7 +14,7 @@ from decimal import Decimal, InvalidOperation
 from importlib.metadata import PackageNotFoundError, version
 from typing import Final
 
-from . import dns, domains, tlds
+from . import dns, domains, operations, tlds
 from ._json import JsonObject, as_object, get_object, get_objects, get_str
 from .client import Change, Client
 from .errors import OpenproviderError
@@ -28,7 +28,7 @@ EXIT_BROKEN_PIPE: Final = 141  # what a shell reports for SIGPIPE
 STDIN: Final = "-"
 YES: Final = ("y", "yes", "j", "ja")
 
-Command = Callable[[Client, argparse.Namespace], None]
+type Command = Callable[[Client, argparse.Namespace], None]
 
 
 def show_json(data: object) -> None:
@@ -90,6 +90,33 @@ def cmd_raw(client: Client, args: argparse.Namespace) -> None:
     if params:
         path += "?" + urllib.parse.urlencode(params, doseq=True)
     run_change(client, args, Change(method, path, body))
+
+
+def cmd_api(client: Client, args: argparse.Namespace) -> None:
+    available = operations.all_operations()
+    function = available.get(args.operation)
+    if function is None:
+        found = {n: f for n, f in available.items() if n.startswith(args.operation)}
+        if not found or args.values:
+            raise ValueError(f"no operation {args.operation!r}; op api lists them")
+        for name, function in found.items():
+            print(f"{name:45} {operations.summary(function)}")
+        return
+    if args.describe:
+        print(operations.describe(args.operation, function))
+        return
+    values: JsonObject = {}
+    for value in args.values:
+        if value == STDIN:
+            values |= as_object(json.load(sys.stdin))
+        else:
+            name, text = operations.split_value(value)
+            values[name] = operations.parse_value(function, name, text)
+    result = operations.call(client, function, values)
+    if isinstance(result, Change):
+        run_change(client, args, result)
+    else:
+        show_json(result)
 
 
 def cmd_contacts(client: Client, args: argparse.Namespace) -> None:
@@ -487,6 +514,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("handle")
     command("reseller", cmd_reseller, "account details and balance")
     command("login", cmd_login, "log in and cache the token")
+    p = command("api", cmd_api, "every operation of the API: op api ssl.list_orders status=ACT")
+    p.add_argument("operation", nargs="?", default="", help="section.name; a part lists matches")
+    p.add_argument(
+        "values",
+        nargs="*",
+        metavar="name=value",
+        help="fields of the operation, nested ones as JSON; - reads a JSON object from stdin",
+    )
+    p.add_argument("--describe", action="store_true", help="show the fields of the operation")
     p = command("raw", cmd_raw, "any API call: op raw GET domains -p limit=5")
     p.add_argument("method")
     p.add_argument("path")

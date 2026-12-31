@@ -1,17 +1,29 @@
 """Checked access to decoded JSON."""
 
 from collections.abc import Mapping
-from typing import TypeAlias
 
 from .errors import UnexpectedResponseError
 
-JsonObject: TypeAlias = dict[str, object]
+type JsonObject = dict[str, object]
 
 
 def as_object(value: object) -> JsonObject:
     if not isinstance(value, dict):
         raise UnexpectedResponseError(f"expected an object, got {value!r:.200}")
     return {str(k): v for k, v in value.items()}
+
+
+def as_objects(value: object) -> list[JsonObject]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise UnexpectedResponseError(f"expected a list, got {value!r:.200}")
+    return [as_object(v) for v in value]
+
+
+def given(values: Mapping[str, object]) -> JsonObject:
+    """Only the values that are not None."""
+    return {k: v for k, v in values.items() if v is not None}
 
 
 def get_object(data: Mapping[str, object], key: str) -> JsonObject:
@@ -21,12 +33,7 @@ def get_object(data: Mapping[str, object], key: str) -> JsonObject:
 
 
 def get_objects(data: Mapping[str, object], key: str) -> list[JsonObject]:
-    value = data.get(key)
-    if value is None:
-        return []
-    if not isinstance(value, list):
-        raise UnexpectedResponseError(f"{key}: expected a list, got {value!r:.200}")
-    return [as_object(v) for v in value]
+    return as_objects(data.get(key))
 
 
 def get_strings(data: Mapping[str, object], key: str) -> tuple[str, ...]:

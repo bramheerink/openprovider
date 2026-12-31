@@ -59,6 +59,7 @@ READS = [
     Read("contact XX1", '"handle": "XX1"'),
     Read("reseller", '"balance": 12.5'),
     Read("login", "ok"),
+    Read("api customers.get_customer handle=XX1", '"handle": "XX1"'),
     Read("raw GET customers/XX1", '"handle": "XX1"'),
 ]
 
@@ -191,6 +192,25 @@ def test_json_output(account: FakeApi, case: Read) -> None:
 def test_names_from_standard_input(account: FakeApi, command: str) -> None:
     output = run_op(command, "-", stdin="a.aa\nb.aa c.aa\n")
     assert [line.split()[0].rstrip(":") for line in output.splitlines()] == ["a.aa", "b.aa", "c.aa"]
+
+
+def test_api_lists_and_describes(account: FakeApi) -> None:
+    listed = run_op("api", "tags")
+    assert [line.split()[0] for line in listed.splitlines()] == [
+        "tags.create_tag",
+        "tags.delete_tag",
+        "tags.list_tags",
+    ]
+    described = run_op("api", "customers.get_customer", "--describe")
+    assert "handle=str" in described
+    assert "GET customers/{handle}" in described
+
+
+def test_api_takes_fields_from_arguments_and_standard_input(account: FakeApi) -> None:
+    fields = json.dumps({"company_name": "Example BV", "address": {"city": "Utrecht"}})
+    run_op("api", "customers.create_customer", "-", "locale=nl_NL", "-y", stdin=fields)
+    body = {**json.loads(fields), "locale": "nl_NL"}
+    assert account.writes == [("POST", "/customers", body)]
 
 
 def test_reader_that_stops_early(account: FakeApi) -> None:

@@ -3,6 +3,7 @@
 from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from itertools import batched
 from typing import Final
 
 from ._json import JsonObject, get_int, get_object, get_objects, get_str
@@ -114,9 +115,8 @@ def check(client: Client, domains: Iterable[DomainName]) -> list[Availability]:
         data = client.request("POST", "domains/check", body=body)
         return [_parse_availability(r) for r in get_objects(data, "results")]
 
-    starts = range(0, len(wanted), CHECK_BATCH_SIZE)
     with ThreadPoolExecutor(MAX_PARALLEL_REQUESTS) as pool:
-        batches = pool.map(check_batch, [wanted[i : i + CHECK_BATCH_SIZE] for i in starts])
+        batches = pool.map(check_batch, batched(wanted, CHECK_BATCH_SIZE))
         found = {a.name: a for batch in batches for a in batch}
     return [found[d] for d in dict.fromkeys(wanted) if d in found]
 

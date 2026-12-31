@@ -1,0 +1,113 @@
+"""The generated functions send what the specification says."""
+
+import re
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from openprovider import Change, Client, api, operations
+from openprovider._json import JsonObject
+
+SPECIFIED = (Path(__file__).parent / "operations.txt").read_text().splitlines()
+
+
+class RecordingClient(Client):
+    """Notes requests instead of sending them."""
+
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, str, object, object]] = []
+
+    def call(self, method: str, path: str, params: object = None, body: object = None) -> object:
+        self.requests.append((method, path, params, body))
+        return None
+
+
+@pytest.fixture
+def recorder() -> RecordingClient:
+    return RecordingClient()
+
+
+def send(client: RecordingClient, function: Callable[..., object], **values: object) -> None:
+    result = operations.call(client, function, values)
+    if isinstance(result, Change):
+        client.apply(result)
+
+
+def test_every_specified_operation_is_sent_by_one_function(recorder: RecordingClient) -> None:
+    for function in operations.all_operations().values():
+        required = {
+            name: 7 if p.annotation is int else "x"
+            for name, p in operations.fields(function).items()
+            if p.default is p.empty
+        }
+        send(recorder, function, **required)
+    sent = sorted(f"{method} {path}" for method, path, _, _ in recorder.requests)
+    filled_in = sorted(
+        re.sub(r"\{\w+\}", lambda m: "7" if m[0] in INTEGERS else "x", line) for line in SPECIFIED
+    )
+    assert sent == filled_in
+
+
+INTEGERS = {"{id}", "{key_id}"}
+
+
+def test_fields_left_out_are_not_sent(recorder: RecordingClient) -> None:
+    send(recorder, api.customers.update_customer, handle="XX1", vat="NL1", comments="")
+    assert recorder.requests == [("PUT", "customers/XX1", None, {"vat": "NL1", "comments": ""})]
+
+
+def test_dotted_query_fields(recorder: RecordingClient) -> None:
+    send(recorder, api.domains.get_price, domain_name="a", domain_extension="nl", period=1)
+    params = {"domain.name": "a", "domain.extension": "nl", "period": 1}
+    assert recorder.requests == [("GET", "domains/prices", params, None)]
+
+
+def test_delete_sends_its_fields_in_the_query(recorder: RecordingClient) -> None:
+    send(recorder, api.domains.delete_domain, id=7, force_delete=True)
+    assert recorder.requests == [("DELETE", "domains/7", {"force_delete": True}, None)]
+
+
+def test_path_values_are_escaped(recorder: RecordingClient) -> None:
+    send(recorder, api.dns.get_group, ns_group="a/b c")
+    assert recorder.requests[0][1] == "dns/nameservers/groups/a%2Fb%20c"
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "expected"),
+    [
+        ("name", "007", "007"),
+        ("limit", "5", 5),
+        ("sensitive", "true", True),
+        ("tlds", "nl,be", ["nl", "be"]),
+        ("tlds", '["nl"]', ["nl"]),
+    ],
+)
+def test_parse_value(name: str, text: str, expected: object) -> None:
+    assert operations.parse_value(api.domains.suggest_names, name, text) == expected
+
+
+def test_invalid_values() -> None:
+    suggest = api.domains.suggest_names
+    with pytest.raises(ValueError, match="expected int"):
+        operations.parse_value(suggest, "limit", "many")
+    with pytest.raises(ValueError, match="no field 'nme'; there are: "):
+        operations.parse_value(suggest, "nme", "x")
+    with pytest.raises(ValueError, match="missing: handle"):
+        operations.call(RecordingClient(), api.customers.get_customer, {})
+    with pytest.raises(ValueError, match="expected name=value"):
+        operations.split_value("name")
+
+
+def test_list_and_object_results() -> None:
+    class Answering(RecordingClient):
+        def call(
+            self, method: str, path: str, params: object = None, body: object = None
+        ) -> object:
+            return answer
+
+    answer: object = [{"name": "es_annex_acceptance"}]
+    assert api.domains.get_additional_data(Answering()) == answer
+    result: JsonObject = {"balance": 5}
+    answer = result
+    assert api.resellers.get_reseller(Answering()) == result
