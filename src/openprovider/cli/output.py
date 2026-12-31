@@ -10,7 +10,7 @@ from typing import Final, TextIO
 
 from .. import preflight
 from ..client import Change, Client
-from .stdin import ask, is_yes
+from .stdin import IN_ARGUMENTS, ask, is_yes
 
 SECRETS: Final = (
     *("allocation_token", "api_key", "auth_code", "ens_key", "ftld_token", "password"),
@@ -75,6 +75,12 @@ def _without_secrets(value: object) -> object:
             return [_without_secrets(item) for item in value]
         case _:
             return value
+
+
+def refuse_secrets(value: object, instead: str) -> None:
+    """For what was given as an argument: others can see that, and the shell keeps it."""
+    if _without_secrets(value) != value:
+        raise ValueError(f"{IN_ARGUMENTS}; {instead}")
 
 
 def confirm(args: argparse.Namespace, change: Change) -> bool:

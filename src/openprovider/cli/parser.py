@@ -12,6 +12,7 @@ from ..client import TIMEOUT_SECONDS, Client
 from ..search import MAX_CHECKS
 from . import account, domain, find, login, zone
 from .help import ARGUMENTS, EXAMPLES, FIRST_USE, LOGIN
+from .stdin import only_stdin
 
 DEFAULT_MAX_TLD_LENGTH: Final = 2
 DEFAULT_MAX_RENEW: Final = Decimal(15)
@@ -171,7 +172,7 @@ def add_domain_commands(command: AddCommand) -> None:
         "transfer", domain.cmd_transfer, "move a domain from another registrar to this account"
     )
     p.add_argument("domain")
-    p.add_argument("--auth-code", help="asked for when left out; - reads it from stdin")
+    add_auth_code(p, "asked for when left out; - reads it from stdin")
     add_max_renew(p)
     add_settings(p)
     add_new_domain_options(p)
@@ -183,7 +184,7 @@ def add_domain_commands(command: AddCommand) -> None:
     p.add_argument("domain")
     p = command("trade", domain.cmd_trade, "change the owner through the registry")
     p.add_argument("domain")
-    p.add_argument("--auth-code", help="when the extension needs one; - reads it from stdin")
+    add_auth_code(p, "when the extension needs one: - asks for it, or reads it from stdin")
     add_settings(p, others="stays as it is")
 
     p = command("domains", domain.cmd_domains, "list your domains")
@@ -224,7 +225,7 @@ def add_domain_commands(command: AddCommand) -> None:
     add_accept_premium(p)
     p = command("retry", domain.cmd_retry, "try the last operation again after it failed")
     p.add_argument("domain")
-    p.add_argument("--auth-code", help="for a failed transfer; - reads it from stdin")
+    add_auth_code(p, "for a failed transfer: - asks for it, or reads it from stdin")
     p = command("authcode", domain.cmd_authcode, "show or reset the transfer code")
     p.add_argument("domain")
     p.add_argument("--reset", action="store_true")
@@ -317,7 +318,7 @@ def add_account_commands(command: AddCommand) -> None:
     p.add_argument("method")
     p.add_argument("path")
     p.add_argument("-p", "--param", action="append", default=[], help="query parameter k=v")
-    p.add_argument("-d", "--data", help="JSON body")
+    p.add_argument("-d", "--data", help="JSON body; - reads it from stdin")
 
 
 def add_contact_details(parser: argparse.ArgumentParser, required: bool) -> None:
@@ -356,6 +357,10 @@ def add_new_domain_options(parser: argparse.ArgumentParser) -> None:
 
 def add_privacy(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--privacy", action="store_true", help="hide the contacts from WHOIS")
+
+
+def add_auth_code(parser: argparse.ArgumentParser, help_text: str) -> None:
+    parser.add_argument("--auth-code", type=only_stdin, metavar="-", help=help_text)
 
 
 def add_accept_premium(parser: argparse.ArgumentParser) -> None:

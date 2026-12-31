@@ -1,11 +1,13 @@
 """What openprovider reads from standard input."""
 
+import argparse
 import getpass
 import sys
 from collections.abc import Sequence
 from typing import Final
 
 STDIN: Final = "-"
+IN_ARGUMENTS: Final = "a secret in the arguments stays in your shell history"
 YES: Final = ("y", "yes", "j", "ja")
 
 
@@ -27,12 +29,19 @@ def is_yes(answer: str) -> bool:
     return answer.lower() in YES
 
 
+def only_stdin(text: str) -> str:
+    """For a secret: refused as an argument, before anything else happens."""
+    if text != STDIN:
+        raise argparse.ArgumentTypeError(
+            f"{IN_ARGUMENTS}; pass - to be asked for it, or to send it on standard input"
+        )
+    return text
+
+
 def read_auth_code(value: str | None) -> str:
-    """The code itself, or asked for when left out: arguments are visible to other users."""
+    """Asked for in a terminal, otherwise read when value is "-"."""
+    if sys.stdin.isatty():
+        return getpass.getpass("Auth code: ").strip()
     if value is None:
-        if not sys.stdin.isatty():
-            raise ValueError("no auth code: pass --auth-code -, and the code on standard input")
-        value = getpass.getpass("Auth code: ")
-    elif value == STDIN:
-        value = sys.stdin.read()
-    return value.strip()
+        raise ValueError("no auth code: pass --auth-code -, and the code on standard input")
+    return sys.stdin.read().strip()

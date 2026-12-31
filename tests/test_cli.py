@@ -1,3 +1,4 @@
+import argparse
 import io
 import json
 import logging
@@ -5,9 +6,10 @@ import logging
 import pytest
 from conftest import FakeApi, tld
 
-from openprovider import cli
-from openprovider.cli.output import printable, show_object
+from openprovider import Change, cli
+from openprovider.cli.output import confirm, printable, show_object
 from openprovider.cli.parser import build_parser
+from openprovider.cli.stdin import read_auth_code
 
 
 @pytest.fixture(autouse=True)
@@ -138,15 +140,19 @@ def test_cname_can_be_replaced(api: FakeApi) -> None:
     assert len(api.writes) == 1
 
 
-def test_secrets_are_not_shown(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+def test_secrets_are_not_shown(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     data = '{"password": "hunter2", "nested": [{"auth_code": "hunter2"}]}'
-    cli.main(["-y", "raw", "POST", "contacts", "-d", data])
+    monkeypatch.setattr("sys.stdin", io.StringIO(data))
+    cli.main(["-y", "raw", "POST", "contacts", "-d", "-"])
     assert "hunter2" not in "".join(capsys.readouterr())
     assert api.writes == [("POST", "/contacts", json.loads(data))]
 
 
 def test_secrets_in_the_query_are_not_shown(capsys: pytest.CaptureFixture[str]) -> None:
-    cli.main(["-n", "raw", "POST", "tags?auth_code=hunter2&a=1", "-p", "password=hunter2"])
+    change = Change("POST", "tags?auth_code=hunter2&a=1", params={"password": "hunter2"})
+    assert not confirm(argparse.Namespace(dry_run=True), change)
     assert "POST tags?auth_code=***&a=1&password=***\n" in capsys.readouterr().err
 
 
@@ -157,6 +163,38 @@ def test_number_that_is_not_json(
     with pytest.raises(SystemExit):
         cli.main(["-y", "raw", "POST", "contacts", "-d", f'{{"id": {number}}}'])
     assert "cannot be sent as JSON" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["transfer", "s2s.aa", "--owner", "XX1", "--auth-code", "hunter2"],
+        ["trade", "s2s.aa", "--owner", "XX1", "--auth-code=hunter2"],
+        ["retry", "s2s.aa", "--auth-code", "hunter2"],
+        ["set", "s2s.aa", "auth_code=hunter2"],
+        ["api", "contacts.create_contact", "password=hunter2"],
+        ["api", "domains.create_domain", 'additional_data={"ftld_token": "hunter2"}'],
+        ["raw", "POST", "contacts", "-d", '{"password": "hunter2"}'],
+        ["raw", "POST", "contacts?password=hunter2"],
+        ["raw", "GET", "contacts", "-p", "password=hunter2"],
+    ],
+)
+def test_secrets_are_refused_as_arguments(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], arguments: list[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["-y", *arguments])
+    error = capsys.readouterr().err
+    assert "a secret in the arguments stays in your shell history" in error
+    assert "hunter2" not in error
+    assert (api.logins, api.writes) == (0, [])
+
+
+def test_auth_code_is_asked_for_in_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO())
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("getpass.getpass", lambda _: " c0de ")
+    assert [read_auth_code(value) for value in (None, "-")] == ["c0de", "c0de"]
 
 
 def test_trying_a_transfer_needs_no_code(

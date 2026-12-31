@@ -173,6 +173,14 @@ address.city: Amsterdam
 failure exits with a non-zero status. `check`, `price` and `search` read names from
 standard input when you pass `-`.
 
+A password or auth code in the arguments stays in your shell history, so those are refused.
+Pass `-` and send them on standard input; in a terminal `--auth-code -` asks for the code.
+
+```sh
+openprovider transfer example.nl --owner XX123456-NL --auth-code - < code.txt
+openprovider api domains.update_domain - < fields.json
+```
+
 Some registries are slow or do not answer. `search` then shows what it did find and names
 the rest on standard error; `check` gives those the status `unknown`. You decide how long to
 wait for each name: `--timeout 15` skips those without an answer after 15 seconds. The

@@ -5,6 +5,7 @@ Add a command or a public library function without a case here and the last test
 
 import argparse
 import inspect
+import io
 import json
 import shlex
 import subprocess
@@ -98,7 +99,7 @@ WRITES = [
         },
     ),
     Write(
-        "transfer moved.aa --owner XX1 --auth-code c0de --data legal_type=CCT",
+        "transfer moved.aa --owner XX1 --auth-code - --data legal_type=CCT",
         "POST",
         "/domains/transfer",
         {
@@ -161,7 +162,7 @@ WRITES = [
     Write("delete example.com", "DELETE", DOMAIN, None),
     Write("restore example.com", "POST", f"{DOMAIN}/restore", {}),
     Write(
-        "retry example.com --auth-code c0de",
+        "retry example.com --auth-code -",
         "POST",
         f"{DOMAIN}/last-operation/restart",
         {"auth_code": "c0de"},
@@ -311,9 +312,11 @@ def test_read(account: FakeApi, case: Read) -> None:
 
 @pytest.mark.parametrize("case", WRITES, ids=[c.arguments for c in WRITES])
 def test_write(account: FakeApi, case: Write) -> None:
-    run_op(*case.arguments.split(), "-n")
+    run_op(*case.arguments.split(), "-n", stdin="c0de\n")
     assert account.writes == []
-    assert json.loads(run_op(*case.arguments.split(), "-y", "--json")) == {"success": True}
+    assert json.loads(run_op(*case.arguments.split(), "-y", "--json", stdin="c0de\n")) == {
+        "success": True
+    }
     assert account.writes == [(case.method, case.path, case.body)]
 
 
@@ -436,7 +439,9 @@ def test_every_command_has_a_case() -> None:
     assert set(commands.choices) == tested
 
 
-def test_commands_use_every_public_library_function(account: FakeApi) -> None:
+def test_commands_use_every_public_library_function(
+    account: FakeApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
     called: set[object] = set()
 
     def record(frame: FrameType, event: str, argument: object) -> None:
@@ -446,6 +451,7 @@ def test_commands_use_every_public_library_function(account: FakeApi) -> None:
     threading.setprofile_all_threads(record)
     try:
         for arguments in CASES:
+            monkeypatch.setattr("sys.stdin", io.StringIO("c0de"))
             cli.main(["-y", *arguments.split()])
     finally:
         threading.setprofile_all_threads(None)
