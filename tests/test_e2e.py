@@ -130,6 +130,14 @@ WRITES = [
     Write("autorenew example.com on", "PUT", DOMAIN, {"autorenew": "on"}),
     Write("lock example.com off", "PUT", DOMAIN, {"is_locked": False}),
     Write("renew example.com --period 2", "POST", f"{DOMAIN}/renew", {"period": 2}),
+    Write("delete example.com", "DELETE", DOMAIN, None),
+    Write("restore example.com", "POST", f"{DOMAIN}/restore", {}),
+    Write(
+        "retry example.com --auth-code c0de",
+        "POST",
+        f"{DOMAIN}/last-operation/restart",
+        {"auth_code": "c0de"},
+    ),
     Write("authcode example.com --reset", "POST", f"{DOMAIN}/authcode/reset", {}),
     Write("dns-add example.com A www 192.0.2.9", "PUT", ZONE, zone_update(add=[NEW_A])),
     Write(
@@ -212,11 +220,12 @@ def account(api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fa
     domain: dict[str, object] = {
         "id": 7,
         "domain": {"name": "example", "extension": "com"},
+        "expiration_date": "2027-12-30 23:59:59",
         "name_servers": [{"name": "ns1.example.net", "ip": "192.0.2.53"}],
     }
     customer: dict[str, object] = {"handle": "XX1", "company_name": "Example BV"}
     customer["address"] = {"street": "Dam", "city": "Amsterdam"}
-    api.tlds = [tld("aa", 5, 5)]
+    api.tlds = [tld("aa", 5, 5), tld("com", 5, 5)]
     api.taken = {"moved.aa"}
     api.records = [{"type": "A", "name": "www.example.com", "value": "192.0.2.1", "ttl": 900}]
     api.lists = {
@@ -315,6 +324,13 @@ def test_auth_code_stays_out_of_messages(account: FakeApi) -> None:
     assert "c0de" not in done.stdout + done.stderr
     refused = subprocess.run(command, input="", capture_output=True, text=True)
     assert "no auth code" in refused.stderr
+
+
+def test_dry_run_shows_the_query(account: FakeApi) -> None:
+    command = [sys.executable, "-m", "openprovider", "delete", "example.com", "-n"]
+    done = subprocess.run([*command, "--skip-quarantine"], capture_output=True, text=True)
+    assert "example.com: paid until 2027-12-30" in done.stderr
+    assert "DELETE domains/7?skip_soft_quarantine=True" in done.stderr
 
 
 def test_reader_that_stops_early(account: FakeApi) -> None:

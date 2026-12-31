@@ -1,0 +1,103 @@
+import pytest
+from conftest import FakeApi
+
+from openprovider import Client, NotFoundError, domains
+from openprovider.domains import DomainName, Settings
+
+OWNER_ONLY = {
+    "owner_handle": "XX1",
+    "admin_handle": "XX1",
+    "tech_handle": "XX1",
+    "billing_handle": "XX1",
+    "autorenew": "default",
+}
+
+
+@pytest.fixture
+def example(api: FakeApi, client: Client) -> domains.Domain:
+    api.lists["/domains"] = [
+        {"id": 6, "domain": {"name": "my-example", "extension": "com"}},
+        {
+            "id": 7,
+            "domain": {"name": "example", "extension": "com"},
+            "status": "ACT",
+            "expiration_date": "2027-12-30 23:59:59",
+            "autorenew": "on",
+            "name_servers": [{"name": "ns1.example.net"}, {"name": "ns2.example.net"}],
+        },
+    ]
+    return domains.get_domain(client, "Example.com.")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("example.com", DomainName("example", "com")),
+        (" Example.CO.UK. ", DomainName("example", "co.uk")),
+    ],
+)
+def test_parse_domain(text: str, expected: DomainName) -> None:
+    assert domains.parse_domain(text) == expected
+
+
+@pytest.mark.parametrize("text", ["", "example", ".com", "example."])
+def test_not_a_domain(text: str) -> None:
+    with pytest.raises(ValueError, match="not a domain name"):
+        domains.parse_domain(text)
+
+
+def test_get_domain_matches_the_whole_name(example: domains.Domain) -> None:
+    assert (example.id, str(example.name), example.expires) == (7, "example.com", "2027-12-30")
+    assert example.nameservers == ("ns1.example.net", "ns2.example.net")
+
+
+def test_get_domain_that_is_not_ours(api: FakeApi, client: Client) -> None:
+    api.lists["/domains"] = []
+    with pytest.raises(NotFoundError, match=r"example\.org"):
+        domains.get_domain(client, "example.org")
+
+
+def test_settings_default_to_the_owner() -> None:
+    assert Settings(owner="XX1").as_json() == OWNER_ONLY
+
+
+def test_settings_with_everything() -> None:
+    settings = Settings(
+        owner="XX1",
+        admin="XX2",
+        tech="XX2",
+        autorenew="off",
+        nameservers=["ns1.example.net"],
+        additional_data={"legal_type": "CCT"},
+    )
+    assert settings.handles == ["XX1", "XX2"]
+    assert settings.as_json() == {
+        **OWNER_ONLY,
+        "admin_handle": "XX2",
+        "tech_handle": "XX2",
+        "autorenew": "off",
+        "name_servers": [{"name": "ns1.example.net", "seq_nr": 0}],
+        "additional_data": {"legal_type": "CCT"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("settings", "imports"),
+    [
+        (Settings(owner="XX1"), True),
+        (Settings(owner="XX1", ns_group="mine"), False),
+        (Settings(owner="XX1", nameservers=["ns1.example.net"]), False),
+    ],
+)
+def test_transfer_keeps_nameservers_unless_told_otherwise(
+    settings: Settings, imports: bool
+) -> None:
+    body = domains.transfer("example.com", settings, "c0de").body
+    assert body is not None
+    assert body.get("import_nameservers_from_registry", False) is imports
+
+
+def test_delete_options(example: domains.Domain) -> None:
+    assert not domains.delete(example).params
+    everything = domains.delete(example, skip_quarantine=True, force=True)
+    assert everything.params == {"skip_soft_quarantine": True, "force_delete": True}

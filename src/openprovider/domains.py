@@ -88,9 +88,12 @@ def list_domains(client: Client, pattern: str | None = None) -> list[Domain]:
     return [_parse(r) for r in client.list_all("domains", params)]
 
 
-def get_domain(client: Client, domain: str) -> Domain:
+def get_domain(client: Client, domain: str, *, deleted: bool = False) -> Domain:
+    """A domain in the account, or with deleted=True one that was removed from it."""
     want = parse_domain(domain)
-    params = {"domain_name_pattern": want.name, "extension": want.extension}
+    params: JsonObject = {"domain_name_pattern": want.name, "extension": want.extension}
+    if deleted:
+        params["is_deleted"] = True
     for raw in client.list_all("domains", params):
         found = _parse(raw)
         if found.name == want:
@@ -190,6 +193,27 @@ def set_lock(domain: Domain, locked: bool) -> Change:
 
 def renew(domain: Domain, years: int = 1) -> Change:
     return Change("POST", f"domains/{domain.id}/renew", {"period": years})
+
+
+def delete(domain: Domain, *, skip_quarantine: bool = False, force: bool = False) -> Change:
+    """Give up a domain.
+
+    Most extensions keep it in quarantine for a while, in which you can restore it.
+    skip_quarantine gives that up; force also deletes a domain with glue records.
+    """
+    return api.domains.delete_domain(
+        domain.id, skip_soft_quarantine=skip_quarantine or None, force_delete=force or None
+    )
+
+
+def restore(domain: Domain) -> Change:
+    """Take back a deleted domain. This often costs far more than a renewal."""
+    return api.domains.restore_domain(domain.id)
+
+
+def retry(domain: Domain, auth_code: str | None = None) -> Change:
+    """Try the last operation again, after it failed at the registry."""
+    return api.domains.try_again_last_operation(domain.id, auth_code=auth_code)
 
 
 def reset_authcode(domain: Domain) -> Change:

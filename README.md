@@ -79,6 +79,9 @@ op ns example.com ns1.example.net ns2.example.net
 op autorenew example.com on
 op set example.com owner_handle=XX123456-NL is_private_whois_enabled=true
 
+op delete example.com                    # restorable while in quarantine
+op restore example.com                   # shows the price first
+
 op contacts                              # handles, for --owner and the like
 op contact-add --first-name Ann --last-name Lee --company "Example BV" \
     --email ann@example.com --phone "+31 20 1234567" \

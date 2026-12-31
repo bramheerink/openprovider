@@ -75,6 +75,10 @@ def trade(client: Client, domain: str, settings: domains.Settings) -> list[Check
     )
 
 
+def restoration(client: Client, domain: str) -> list[Check]:
+    return [_balance(client, domain, "restore")]
+
+
 def new_zone(client: Client, zone: str) -> list[Check]:
     exists = _zone_exists(client, zone)
     return [Check("zone", not exists, "already exists" if exists else "does not exist yet")]

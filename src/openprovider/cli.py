@@ -47,7 +47,8 @@ def words(arguments: Sequence[str]) -> list[str]:
 
 
 def confirm(args: argparse.Namespace, change: Change) -> bool:
-    print(f"{change.method} {change.path}", file=sys.stderr)
+    query = f"?{urllib.parse.urlencode(change.params, doseq=True)}" if change.params else ""
+    print(f"{change.method} {change.path}{query}", file=sys.stderr)
     if change.body is not None:
         shown = {k: "***" if k in SECRETS else v for k, v in change.body.items()}
         print(json.dumps(shown, indent=2, ensure_ascii=False), file=sys.stderr)
@@ -234,6 +235,25 @@ def cmd_lock(client: Client, args: argparse.Namespace) -> None:
 def cmd_renew(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
     run_change(client, args, domains.renew(domain, args.period))
+
+
+def cmd_delete(client: Client, args: argparse.Namespace) -> None:
+    domain = domains.get_domain(client, args.domain)
+    print(f"{domain.name}: paid until {domain.expires}", file=sys.stderr)
+    change = domains.delete(domain, skip_quarantine=args.skip_quarantine, force=args.force)
+    run_change(client, args, change)
+
+
+def cmd_restore(client: Client, args: argparse.Namespace) -> None:
+    domain = domains.get_domain(client, args.domain, deleted=True)
+    require(preflight.restoration(client, args.domain))
+    run_change(client, args, domains.restore(domain))
+
+
+def cmd_retry(client: Client, args: argparse.Namespace) -> None:
+    domain = domains.get_domain(client, args.domain)
+    auth_code = None if args.auth_code is None else read_auth_code(args.auth_code)
+    run_change(client, args, domains.retry(domain, auth_code))
 
 
 def cmd_authcode(client: Client, args: argparse.Namespace) -> None:
@@ -602,6 +622,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = command("renew", cmd_renew, "renew a domain")
     p.add_argument("domain")
     p.add_argument("--period", type=int, default=1, help="years")
+    p = command("delete", cmd_delete, "give up a domain")
+    p.add_argument("domain")
+    p.add_argument("--skip-quarantine", action="store_true", help="no chance to restore it")
+    p.add_argument("--force", action="store_true", help="even when it has glue records")
+    p = command("restore", cmd_restore, "take back a deleted domain; shows what that costs")
+    p.add_argument("domain")
+    p = command("retry", cmd_retry, "try the last operation again after it failed")
+    p.add_argument("domain")
+    p.add_argument("--auth-code", help="for a failed transfer; - reads it from stdin")
     p = command("authcode", cmd_authcode, "show or reset the transfer code")
     p.add_argument("domain")
     p.add_argument("--reset", action="store_true")
