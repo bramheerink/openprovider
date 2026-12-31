@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 from conftest import FakeApi
 
@@ -107,3 +109,15 @@ def test_private_whois_only_where_allowed(example: domains.Domain) -> None:
     assert domains.set_private_whois(example, False).body == {"is_private_whois_enabled": False}
     with pytest.raises(ValueError, match=r"\.com has no private WHOIS"):
         domains.set_private_whois(example, True)
+
+
+def test_trade_keeps_what_is_not_given(example: domains.Domain) -> None:
+    current = replace(example, raw={"admin_handle": "XX2", "tech_handle": "XX3"})
+    change = domains.trade_domain(current, Settings(owner="XX1", tech="XX4"))
+    assert change.body == {
+        "domain": {"name": "example", "extension": "com"},
+        "owner_handle": "XX1",
+        "admin_handle": "XX2",
+        "tech_handle": "XX4",
+        "autorenew": "on",
+    }

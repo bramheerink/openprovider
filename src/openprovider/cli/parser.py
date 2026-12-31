@@ -146,7 +146,7 @@ def add_domain_commands(command: AddCommand) -> None:
     p.add_argument("--period", type=int, default=1, help="years")
     add_max_renew(p)
     add_settings(p)
-    add_accept_premium(p)
+    add_new_domain_options(p)
     p = command(
         "transfer", domain.cmd_transfer, "move a domain from another registrar to this account"
     )
@@ -154,7 +154,7 @@ def add_domain_commands(command: AddCommand) -> None:
     p.add_argument("--auth-code", help="asked for when left out; - reads it from stdin")
     add_max_renew(p)
     add_settings(p)
-    add_accept_premium(p)
+    add_new_domain_options(p)
     p = command("transfer-approve", domain.cmd_transfer_approve, "approve a pending transfer")
     p.add_argument("domain")
     p = command(
@@ -164,7 +164,7 @@ def add_domain_commands(command: AddCommand) -> None:
     p = command("trade", domain.cmd_trade, "change the owner through the registry")
     p.add_argument("domain")
     p.add_argument("--auth-code", help="when the extension needs one; - reads it from stdin")
-    add_settings(p)
+    add_settings(p, others="stays as it is")
 
     p = command("domains", domain.cmd_domains, "list your domains")
     p.add_argument("pattern", nargs="?", help="part of the name, or a pattern with *")
@@ -306,7 +306,8 @@ def add_max_renew(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--max-renew", type=amount, help="refuse when renewal costs more a year")
 
 
-def add_accept_premium(parser: argparse.ArgumentParser) -> None:
+def add_new_domain_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--privacy", action="store_true", help="hide the contacts from WHOIS")
     parser.add_argument(
         "--accept-premium",
         type=amount,
@@ -315,14 +316,13 @@ def add_accept_premium(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def add_settings(parser: argparse.ArgumentParser) -> None:
-    parser.set_defaults(accept_premium=None)
+def add_settings(parser: argparse.ArgumentParser, others: str = "the owner") -> None:
+    parser.set_defaults(privacy=False, accept_premium=None)
     parser.add_argument("--owner", required=True, help="contact handle")
-    parser.add_argument("--admin", help="contact handle (default: the owner)")
-    parser.add_argument("--tech", help="contact handle (default: the owner)")
-    parser.add_argument("--billing", help="contact handle (default: the owner)")
-    parser.add_argument("--autorenew", default="default", choices=["on", "off", "default"])
-    parser.add_argument("--privacy", action="store_true", help="hide the contacts from WHOIS")
+    parser.add_argument("--admin", help=f"contact handle (default: {others})")
+    parser.add_argument("--tech", help=f"contact handle (default: {others})")
+    parser.add_argument("--billing", help=f"contact handle (default: {others})")
+    parser.add_argument("--autorenew", choices=["on", "off", "default"])
     parser.add_argument("--ns", nargs="+", action="extend", default=[], help="nameservers")
     parser.add_argument("--ns-group", help="nameserver group")
     parser.add_argument(

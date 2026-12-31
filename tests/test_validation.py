@@ -63,7 +63,10 @@ WRONG: dict[str, Callable[[], object]] = {
     "no group name": lambda: dns.delete_group(""),
     "no domain fields": lambda: domains.update_domain(DOMAIN, {}),
     "no auth code": lambda: domains.transfer_domain("example.com", OWNER, " "),
-    "no trade code": lambda: domains.trade_domain("example.com", OWNER, ""),
+    "no trade code": lambda: domains.trade_domain(DOMAIN, OWNER, ""),
+    "trade with private WHOIS": lambda: domains.trade_domain(
+        DOMAIN, Settings(owner="XX1", private_whois=True)
+    ),
     "zone is a path": lambda: dns.delete_zone("../../domains/1"),
     "no records": lambda: dns.add_records("example.com", []),
     "A": lambda: dns.make_record("example.com", "A", "www", "2001:db8::1"),

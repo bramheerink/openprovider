@@ -255,15 +255,16 @@ def reset_auth_code(domain: Domain) -> Change:
 class Settings:
     """How a domain is set up when it is registered, transferred or traded.
 
-    Contacts are handles; those left out are the owner. The additional_data module tells
-    which additional_data an extension needs.
+    Contacts are handles; those left out are the owner, except in a trade. The
+    additional_data module tells which additional_data an extension needs.
     """
 
     owner: str
     admin: str | None = None
     tech: str | None = None
     billing: str | None = None
-    autorenew: str = "default"
+    autorenew: str | None = None
+    """"on", "off" or "default", which follows the account."""
     nameservers: Sequence[str] = ()
     ns_group: str | None = None
     additional_data: Mapping[str, str] = field(default_factory=dict)
@@ -277,7 +278,8 @@ class Settings:
         for handle in (self.admin, self.tech, self.billing):
             if handle is not None:
                 _validate.handle(handle)
-        _validate.one_of(self.autorenew, AUTORENEW, "autorenew")
+        if self.autorenew is not None:
+            _validate.one_of(self.autorenew, AUTORENEW, "autorenew")
         if self.ns_group is not None:
             _validate.text(self.ns_group, "nameserver group")
         if self.nameservers and self.ns_group:
@@ -292,13 +294,19 @@ class Settings:
         return list(dict.fromkeys(h for h in roles if h))
 
     def as_json(self) -> JsonObject:
-        body: JsonObject = {
+        """For a domain that is new in the account."""
+        return {
             "owner_handle": self.owner,
             "admin_handle": self.admin or self.owner,
             "tech_handle": self.tech or self.owner,
             "billing_handle": self.billing or self.owner,
-            "autorenew": self.autorenew,
+            "autorenew": self.autorenew or "default",
+            **self.extras(),
         }
+
+    def extras(self) -> JsonObject:
+        """What is only sent when it is given."""
+        body: JsonObject = {}
         if self.private_whois:
             body["is_private_whois_enabled"] = True
         if self.additional_data:
@@ -331,11 +339,25 @@ def transfer_domain(domain: str, settings: Settings, auth_code: str) -> Change:
     return Change("POST", "domains/transfer", body)
 
 
-def trade_domain(domain: str, settings: Settings, auth_code: str | None = None) -> Change:
-    """Change the owner of a domain, for extensions where the registry must do that."""
-    if settings.accept_premium_fee is not None:
-        raise InvalidInputError("a change of owner has no premium fee")
-    body = {"domain": parse_domain(domain).as_json(), **settings.as_json()}
+def trade_domain(domain: Domain, settings: Settings, auth_code: str | None = None) -> Change:
+    """Change the owner of a domain, for extensions where the registry must do that.
+
+    Contacts that are not in the settings stay as they are, and so does the rest.
+    """
+    if settings.private_whois or settings.accept_premium_fee is not None:
+        raise InvalidInputError("a change of owner cannot set private WHOIS or a premium fee")
+    contacts = {
+        "owner_handle": settings.owner,
+        "admin_handle": settings.admin or get_str(domain.raw, "admin_handle"),
+        "tech_handle": settings.tech or get_str(domain.raw, "tech_handle"),
+        "billing_handle": settings.billing or get_str(domain.raw, "billing_handle"),
+        "autorenew": settings.autorenew or domain.autorenew,
+    }
+    body: JsonObject = {
+        "domain": domain.name.as_json(),
+        **{name: value for name, value in contacts.items() if value},
+        **settings.extras(),
+    }
     if auth_code is not None:
         body["auth_code"] = _validate.text(auth_code, "auth code")
     return Change("POST", "domains/trade", body)

@@ -61,7 +61,7 @@ ARGUMENTS: Final = {
     "tld": "extension, as in nl or co.uk",
     "handle": "contact handle, as in XX123456-NL; op contacts lists them",
     "operation": "what you want to do with the domain (default: %(default)s)",
-    "autorenew": "renew automatically; default follows the account (default: %(default)s)",
+    "autorenew": "renew automatically; default follows the account",
     "nameservers": "host names, as in ns1.example.net",
     "fields": "field of UpdateDomain; true, numbers and JSON are recognised",
     "reset": "replace the code by a new one",

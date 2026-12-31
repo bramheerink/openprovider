@@ -109,14 +109,21 @@ def transfer(
 
 
 def trade(client: Client, domain: str, settings: domains.Settings) -> list[Check]:
-    """Is the domain in this account, affordable to trade, and are the settings in order?"""
+    """Can this domain be traded, is that affordable, and are the settings in order?"""
 
-    def owned() -> Check:
-        elsewhere = _elsewhere(client, domain).ok
-        return Check("account", not elsewhere, f"{'not ' if elsewhere else ''}in this account")
+    def possible() -> Check:
+        try:
+            found = domains.get_domain(client, domain)
+        except NotFoundError:
+            return Check("trade", False, "not in this account")
+        if found.raw.get("trade_allowed") is False:
+            return Check(
+                "trade", False, f"not for .{found.name.extension}; set owner_handle instead"
+            )
+        return Check("trade", True, "possible")
 
     return _run(
-        owned,
+        possible,
         lambda: _cost(client, domain, "trade"),
         *_group(client, settings),
         *_contacts(client, settings.handles),

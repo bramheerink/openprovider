@@ -117,8 +117,7 @@ WRITES = [
         "/domains/trade",
         {
             "domain": {"name": "example", "extension": "com"},
-            **OWNER,
-            "autorenew": "default",
+            "owner_handle": "XX1",
             "ns_group": "mine",
         },
     ),

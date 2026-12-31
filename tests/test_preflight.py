@@ -170,10 +170,17 @@ def test_premium_price_must_be_accepted(
 def test_trade_needs_a_domain_in_the_account(api: FakeApi, client: Client) -> None:
     api.lists["/domains"] = []
     checks = preflight.trade(client, "s2s.aa", Settings(owner="XX1"))
-    assert failures(checks) == ["account: not in this account"]
+    assert failures(checks) == ["trade: not in this account"]
 
 
 def test_unknown_balance_does_not_stop_a_purchase(api: FakeApi, client: Client) -> None:
     api.objects["/resellers"] = {}
     [check] = preflight.renewal(client, "s2s.aa")
     assert (check.ok, check.detail) == (True, "8.00 EUR; balance unknown")
+
+
+def test_trade_that_the_extension_does_not_know(api: FakeApi, client: Client) -> None:
+    domain = {"id": 7, "domain": {"name": "s2s", "extension": "aa"}, "trade_allowed": False}
+    api.lists["/domains"] = [domain]
+    checks = preflight.trade(client, "s2s.aa", Settings(owner="XX1"))
+    assert failures(checks) == ["trade: not for .aa; set owner_handle instead"]
