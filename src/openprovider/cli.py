@@ -15,7 +15,7 @@ from decimal import Decimal, InvalidOperation
 from importlib.metadata import PackageNotFoundError, version
 from typing import Final
 
-from . import dns, domains, operations, requirements, tlds
+from . import dns, domains, operations, preflight, requirements, tlds
 from ._json import JsonObject, as_object, get_object, get_objects, get_str
 from .client import Change, Client
 from .errors import OpenproviderError
@@ -56,6 +56,15 @@ def confirm(args: argparse.Namespace, change: Change) -> bool:
     if not sys.stdin.isatty():
         raise ValueError("refusing to change without a terminal; pass -y")
     return input("Apply? [y/N] ").strip().lower() in YES
+
+
+def require(checks: Sequence[preflight.Check]) -> None:
+    """Show the checks, and stop when one failed."""
+    for c in checks:
+        print(f"{'ok' if c.ok else 'FAILED':7} {c.subject}: {c.detail}", file=sys.stderr)
+    failed = [c.subject for c in checks if not c.ok]
+    if failed:
+        raise ValueError(f"nothing sent, failed: {', '.join(failed)}")
 
 
 def run_change(client: Client, args: argparse.Namespace, change: Change) -> None:
@@ -313,14 +322,17 @@ def cmd_requirements(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_register(client: Client, args: argparse.Namespace) -> None:
     data = dict(operations.split_value(item) for item in args.data)
-    extension = domains.parse_domain(args.domain).extension
-    problems = requirements.problems(requirements.for_domain(client, extension), data)
-    if problems:
-        raise ValueError(f".{extension}: {'; '.join(problems)}; see op requirements {extension}")
-    quote = domains.get_quote(client, args.domain)
-    print(describe_quote(args.domain, quote), file=sys.stderr)
-    if args.max_renew is not None and quote.renew.amount > args.max_renew:
-        raise ValueError(f"renewal costs more than {args.max_renew} a year; not registering")
+    handles = [args.owner, args.admin, args.tech, args.billing]
+    require(
+        preflight.registration(
+            client,
+            args.domain,
+            [h for h in handles if h],
+            years=args.period,
+            additional_data=data,
+            max_renew=args.max_renew,
+        )
+    )
     change = domains.register(
         args.domain,
         args.owner,
@@ -373,6 +385,7 @@ def cmd_dns(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_dns_add(client: Client, args: argparse.Namespace) -> None:
     record = dns.make_record(args.zone, args.type, args.name, args.value, args.ttl, args.prio)
+    require(preflight.new_record(client, args.zone, record))
     run_change(client, args, dns.add_records(args.zone, [record]))
 
 
@@ -395,6 +408,7 @@ def cmd_dns_set(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_zone_create(client: Client, args: argparse.Namespace) -> None:
+    require(preflight.new_zone(client, args.zone))
     run_change(client, args, dns.create_zone(args.zone, args.template))
 
 
@@ -430,7 +444,11 @@ def add_global_options(parser: argparse.ArgumentParser, default: object) -> None
         parser.add_argument(*names, action="store_true", default=default, help=help_text)
 
     flag("-y", "--yes", help_text="apply changes without asking")
-    flag("-n", "--dry-run", help_text="show changes, send nothing")
+    flag(
+        "-n",
+        "--dry-run",
+        help_text="check whether it would work, but send nothing",
+    )
     flag("--json", help_text="JSON output")
 
 

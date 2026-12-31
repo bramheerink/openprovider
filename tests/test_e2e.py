@@ -8,6 +8,7 @@ import inspect
 import json
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import FrameType, ModuleType
@@ -16,7 +17,7 @@ from typing import NamedTuple
 import pytest
 from conftest import FakeApi, tld
 
-from openprovider import cli, dns, domains, requirements, search, tlds
+from openprovider import cli, dns, domains, preflight, requirements, search, tlds
 
 ZONE = "/dns/zones/example.com"
 DOMAIN = "/domains/7"
@@ -256,15 +257,15 @@ def test_commands_use_every_public_library_function(account: FakeApi) -> None:
         if event == "call":
             called.add(frame.f_code)
 
-    sys.setprofile(record)
+    threading.setprofile_all_threads(record)
     try:
         for arguments in CASES:
             cli.main(["-y", *arguments.split()])
     finally:
-        sys.setprofile(None)
+        threading.setprofile_all_threads(None)
     unused = [
         f"{module.__name__}.{name}"
-        for module in (dns, domains, requirements, search, tlds)
+        for module in (dns, domains, preflight, requirements, search, tlds)
         for name, function in public_functions(module)
         if function.__code__ not in called
     ]

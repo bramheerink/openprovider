@@ -48,8 +48,8 @@ that renews at 30 does not show up. Extensions are filtered on price before
 availability is checked. Premium names are left out unless you pass
 `--premium`; their renewal price is shown as unknown, `op price` looks it up.
 
-`op register` fetches the live renewal price of that exact name and shows it
-before asking. With `--max-renew` it refuses when renewal costs more.
+`op register` shows the live renewal price of that exact name before asking. With
+`--max-renew` it refuses when renewal costs more.
 
 Prices are in your account's currency, exclude VAT, and are the ones for
 accounts **with an Openprovider membership**. Without one you pay more:
@@ -89,7 +89,25 @@ op raw GET domains -p limit=5            # any path, exactly as you type it
 ```
 
 Every command that changes something prints the request and asks
-`Apply? [y/N]`. `-n` only shows it, `-y` skips the question.
+`Apply? [y/N]`. `-y` skips the question.
+
+`--dry-run` (`-n`) sends nothing, but does check whether it would work. The exit
+status tells the result, and the same checks run before a real change:
+
+```console
+$ op register example.li --owner XX123456-NL --max-renew 10 --dry-run
+ok      availability: free
+ok      renewal: 6.56 EUR a year, within 10
+ok      balance: 137.70, costs 6.56 EUR excluding VAT
+ok      extra data: complete
+ok      contact XX123456-NL: Example BV
+POST domains
+...
+(dry run, nothing sent)
+```
+
+Openprovider can still refuse for reasons its API does not tell beforehand, such
+as an extension whose contract you have not signed.
 
 ### In scripts
 

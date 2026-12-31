@@ -13,6 +13,9 @@ def environment(api: FakeApi, tmp_path: object, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("OP_PASSWORD", "secret")
     monkeypatch.setenv("OP_API", api.url)
     api.objects["/domains/additional-data"] = []
+    api.objects["/customers/XX1"] = {"handle": "XX1"}
+    api.objects["/resellers"] = {"balance": 100}
+    api.lists["/dns/zones"] = [{"name": "example.com"}]
     api.records = [
         {"type": "TXT", "name": "example.com", "value": '"hello"', "ttl": 900, "prio": 0},
         {"type": "MX", "name": "example.com", "value": "mx1.test", "ttl": 900, "prio": 10},
@@ -79,7 +82,7 @@ def test_register_checks_renewal_price(api: FakeApi, capsys: pytest.CaptureFixtu
     with pytest.raises(SystemExit):
         cli.main([*register, "10"])
     assert api.writes == []
-    assert "renewal 30.00 EUR a year, first year 0.99 EUR" in capsys.readouterr().err
+    assert "FAILED  renewal: 30.00 EUR a year, above 10" in capsys.readouterr().err
     cli.main([*register, "30"])
     assert [(m, p) for m, p, _ in api.writes] == [("POST", "/domains")]
 

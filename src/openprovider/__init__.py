@@ -6,7 +6,7 @@ which does nothing until you pass it to Client.apply().
 The other modules cover common tasks. The api package has every operation of the API.
 """
 
-from . import api, dns, domains, requirements, search, tlds
+from . import api, dns, domains, preflight, requirements, search, tlds
 from .client import Change, Client
 from .config import Config, load_config
 from .errors import (
@@ -36,6 +36,7 @@ __all__ = [
     "dns",
     "domains",
     "load_config",
+    "preflight",
     "requirements",
     "search",
     "tlds",
