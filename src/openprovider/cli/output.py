@@ -1,6 +1,8 @@
 """What openprovider prints: results on standard output, everything else on standard error."""
 
 import argparse
+import codecs
+import io
 import json
 import re
 import sys
@@ -8,7 +10,7 @@ import urllib.parse
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Final, TextIO
 
-from .. import preflight
+from .. import domains, preflight
 from ..client import Change, Client
 from .stdin import IN_ARGUMENTS, ask, is_yes
 
@@ -28,6 +30,23 @@ UNSAFE: Final = re.compile(
 )
 
 
+def allow_any_encoding() -> None:
+    """Write letters that the output cannot have as in \\u00e9, instead of failing on them.
+
+    A change could have been made by then, and would seem to have failed.
+    """
+    codecs.register_error("openprovider", _escape)
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="openprovider")
+
+
+def _escape(error: UnicodeError) -> tuple[str, int]:
+    if not isinstance(error, UnicodeEncodeError):
+        raise error
+    return json.dumps(error.object[error.start : error.end])[1:-1], error.end
+
+
 def printable(text: str) -> str:
     """Text that is safe to show: unsafe characters as in \\u001b, which JSON reads back."""
     return UNSAFE.sub(lambda m: f"\\u{ord(m[0]):04x}", text)
@@ -36,6 +55,12 @@ def printable(text: str) -> str:
 def show_line(text: str, file: TextIO | None = None) -> None:
     """One line. Others can choose what is in it, such as the name of a contact."""
     print(printable(text).replace("\n", "\\u000a"), file=file)
+
+
+def readable(name: object) -> str:
+    """To put behind an xn-- name: how people write it. Empty for other names."""
+    text = domains.to_unicode(str(name))
+    return "" if text == str(name) else f"  ({text})"
 
 
 def show_json(data: object) -> None:

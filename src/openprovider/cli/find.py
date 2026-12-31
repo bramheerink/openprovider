@@ -11,7 +11,7 @@ from ..client import Client
 from ..errors import InvalidInputError
 from ..search import Criteria, Offer, Progress, TooManyChecksError, search
 from .domain import register, settings
-from .output import show_json, show_line, show_object
+from .output import readable, show_json, show_line, show_object
 from .stdin import ask, is_yes, words
 
 CLEAR_LINE: Final = "\r\x1b[K"
@@ -97,6 +97,7 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
         renewal = o.renew or "unknown"
         show_line(
             f"{o.name!s:25} {renewal!s:>14} {o.first_year!s:>14}  {', '.join(notes)}".rstrip()
+            + readable(o.name)
         )
     restricted = {o.tld.name: o.tld.restrictions for o in offers if o.tld.restrictions}
     if restricted:
@@ -128,8 +129,8 @@ def cmd_check(client: Client, args: argparse.Namespace) -> None:
             ]
         )
     for a in rows:
-        premium = "premium " if a.is_premium else ""
-        show_line(f"{a.name!s:35} {a.status:10} {a.price or ''!s:>12}  {premium}{a.reason}")
+        notes = f"{'premium ' if a.is_premium else ''}{a.reason}{readable(a.name)}"
+        show_line(f"{a.name!s:35} {a.status:10} {a.price or ''!s:>12}  {notes}")
 
 
 def describe_quote(domain: str, quote: domains.Quote) -> str:
@@ -172,7 +173,7 @@ def cmd_price(client: Client, args: argparse.Namespace) -> None:
             ]
         )
     for domain, quote in quotes.items():
-        show_line(describe_quote(domain, quote))
+        show_line(describe_quote(domain, quote) + readable(domain))
 
 
 def cmd_tld(client: Client, args: argparse.Namespace) -> None:

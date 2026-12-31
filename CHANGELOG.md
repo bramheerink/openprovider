@@ -10,6 +10,10 @@ listed first.
   dictionary is in `raw`. The output of the command line tool stays the same.
 - `Domain.nameservers_in_full` gives the nameservers with their addresses, and
   `domains.nameserver_difference` and `preflight.leaves_zone_unused` tell what a change does.
+- Lists show how people write an `xn--` name, at the end of the line: `(café.nl)`. In Python,
+  `domains.to_unicode` does that. JSON is unchanged.
+- Output that is not UTF-8 no longer stops the tool at a letter it cannot have: `é` is then
+  written as `\u00e9`.
 
 ## 0.6.0
 

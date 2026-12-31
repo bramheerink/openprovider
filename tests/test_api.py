@@ -164,6 +164,7 @@ HELPERS = {
     "domains.parse_nameserver",
     "domains.set_nameservers",
     "domains.set_private_whois",
+    "domains.to_unicode",
 }
 
 
