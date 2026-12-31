@@ -4,8 +4,14 @@ from decimal import Decimal
 import pytest
 from conftest import FakeApi, tld
 
-from openprovider import Client, InvalidInputError, NoAnswerError, UnexpectedResponseError
-from openprovider.domains import NAMES_PER_CHECK, Availability, check_domain, parse_domain
+from openprovider import ApiError, Client, InvalidInputError, NoAnswerError, UnexpectedResponseError
+from openprovider.domains import (
+    CODE_CALLS_LIMIT,
+    NAMES_PER_CHECK,
+    Availability,
+    check_domain,
+    parse_domain,
+)
 from openprovider.search import Criteria, Progress, TooManyChecksError, expand, search
 from openprovider.tlds import list_tlds
 
@@ -76,6 +82,22 @@ def test_names_of_one_extension_share_requests(
     assert sorted({len(names) for names in asked}) == [1, NAMES_PER_CHECK]
     assert all(len({name.partition(".")[2] for name in names}) == 1 for names in asked)
     assert [str(a.name) for a in found if a.is_unknown] == ["n3.aa"]
+
+
+def test_calls_limit_is_not_answered_with_more_calls(
+    api: FakeApi, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+
+    def check(wanted: list[dict[str, str]]) -> tuple[int, dict[str, object]]:
+        nonlocal calls
+        calls += 1
+        return 500, {"code": CODE_CALLS_LIMIT, "desc": "Calls limit has been reached"}
+
+    monkeypatch.setattr(api, "check", check)
+    with pytest.raises(ApiError, match="Calls limit"):
+        check_domain(client, [parse_domain(f"n{i}.aa") for i in range(NAMES_PER_CHECK)])
+    assert calls == 1
 
 
 def test_progress(api: FakeApi, client: Client) -> None:
