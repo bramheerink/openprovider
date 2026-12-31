@@ -13,7 +13,8 @@ from urllib.parse import unquote
 from .errors import InvalidInputError
 
 MAX_YEARS: Final = 10  # the limit of every registry
-MAX_PRIORITY: Final = 2**16 - 1
+MAX_BYTE: Final = 2**8 - 1
+MAX_UINT16: Final = 2**16 - 1
 MAX_TIMEOUT_SECONDS: Final = 3600
 MAX_TTL: Final = 2**31 - 1
 MAX_NAME_LENGTH: Final = 253

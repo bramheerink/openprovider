@@ -86,6 +86,11 @@ def test_find_host_in_another_spelling(api: FakeApi, client: Client) -> None:
     assert [r.raw for r in dns.find_records(client, "example.com", "MX", "@", "MX.Test.")] == [MX]
 
 
+def test_find_ipv6_address_in_another_spelling(api: FakeApi, client: Client) -> None:
+    api.records = [{"type": "AAAA", "name": "www.example.com", "value": "2001:db8::1"}]
+    assert len(dns.find_records(client, "example.com", "AAAA", "www", "2001:DB8:0::1")) == 1
+
+
 def test_replace_leaves_equal_records_alone() -> None:
     stays, goes = (Record("MX", "", v, 900, 10) for v in ("mx1.test", "mx2.test"))
     new = [

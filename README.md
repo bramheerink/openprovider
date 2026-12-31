@@ -104,7 +104,7 @@ openprovider contact-rm XX123456-NL
 
 openprovider dns example.com                       # records (@ is the zone itself)
 openprovider dns-add example.com MX @ mx.example.net --prio 10
-openprovider dns-set example.com A @ 192.0.2.1     # replace all A records at @
+openprovider dns-set example.com A @ 192.0.2.1     # replace all A records at @, keep the TTL
 openprovider dns-rm  example.com TXT _old "value"  # --all removes every match
 
 openprovider api                                   # every operation of the API ...

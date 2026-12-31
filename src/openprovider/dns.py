@@ -20,12 +20,12 @@ RECORD_TYPES: Final = (
     *("A", "AAAA", "CAA", "CNAME", "MX", "NS", "SPF", "SRV", "SSHFP", "TLSA", "TXT"),
 )
 VALUE_FORMATS: Final = {
-    "SRV": (r"\d{1,5} \d{1,5} \S+", "weight port host, as in 5 5060 sip.example.com"),
-    "CAA": (r"\d{1,3} [A-Za-z0-9]+ .+", 'flags tag value, as in 0 issue "letsencrypt.org"'),
+    "SRV": (r"(\d{1,5}) (\d{1,5}) (\S+)", "weight port host, as in 5 5060 sip.example.com"),
+    "CAA": (r"(\d{1,3}) ([A-Za-z0-9]+) (.+)", 'flags tag value, as in 0 issue "letsencrypt.org"'),
 }
 TYPES_WITH_HOST: Final = ("CNAME", "MX", "NS")
-NULL_MX: Final = "."
-"""MX value of a domain that accepts no email."""
+NO_HOST: Final = "."
+"""In an MX record: no email is accepted. In an SRV record: there is no such service."""
 
 
 def zone_name(zone: str) -> str:
@@ -72,6 +72,11 @@ class Record:
 def _comparable(record_type: str, value: str) -> str:
     if record_type in TYPES_WITH_HOST:
         return _validate.to_ascii(value)
+    if record_type == "AAAA":
+        try:
+            return str(IPv6Address(value))
+        except ValueError:
+            return value
     return value.strip('"')  # the API stores TXT values wrapped in double quotes
 
 
@@ -140,7 +145,7 @@ def _checked(record: Record) -> Record:
         needed = "needs a priority, such as 10" if record.priority is None else "has no priority"
         raise InvalidInputError(f"a record of type {record.type} {needed}")
     if record.priority is not None:
-        _validate.whole_number(record.priority, "priority", 0, _validate.MAX_PRIORITY)
+        _validate.whole_number(record.priority, "priority", 0, _validate.MAX_UINT16)
     _validate.whole_number(record.ttl, "ttl", 1, _validate.MAX_TTL)
     name = _validate.record_name(record.name) if record.name else ""
     return replace(record, name=name, value=_checked_value(record.type, record.value))
@@ -151,12 +156,20 @@ def _checked_value(record_type: str, value: str) -> str:
         return _validate.ip_address(value, IPv4Address, "IPv4")
     if record_type == "AAAA":
         return _validate.ip_address(value, IPv6Address, "IPv6")
-    if record_type in TYPES_WITH_HOST and (record_type, value) != ("MX", NULL_MX):
+    if record_type in TYPES_WITH_HOST and (record_type, value) != ("MX", NO_HOST):
         return _validate.host_name(value)
     if record_type in VALUE_FORMATS:
         pattern, example = VALUE_FORMATS[record_type]
-        if not re.fullmatch(pattern, value):
+        match = re.fullmatch(pattern, value)
+        if not match:
             raise InvalidInputError(f"write the value of {record_type} as {example}")
+        if record_type == "CAA":
+            _validate.whole_number(int(match[1]), "flags", 0, _validate.MAX_BYTE)
+        else:
+            _validate.whole_number(int(match[1]), "weight", 0, _validate.MAX_UINT16)
+            _validate.whole_number(int(match[2]), "port", 0, _validate.MAX_UINT16)
+            if match[3] != NO_HOST:
+                _validate.host_name(match[3])
     return _validate.text(value, "record value")
 
 
@@ -182,6 +195,7 @@ def _update(zone: str, *, remove: Sequence[Record] = (), add: Sequence[Record] =
 def add_records(zone: str, records: Sequence[Record]) -> Change:
     if not records:
         raise InvalidInputError("no records to add")
+    _refuse_cname_beside_others(records)
     return _update(zone, add=records)
 
 
@@ -196,10 +210,28 @@ def replace_records(zone: str, old: Sequence[Record], new: Sequence[Record]) -> 
     """Replace records as returned by find_records(). Those that stay the same are left alone."""
     if not new:
         raise InvalidInputError("no records to put in place; use remove_records")
+    _refuse_cname_beside_others(new)
     remove, add = difference(old, new)
     if not remove and not add:
         raise InvalidInputError("nothing to change")
     return _update(zone, remove=remove, add=add)
+
+
+def cname_conflict(records: Sequence[Record]) -> str | None:
+    """The first name with a CNAME and something else; DNS does not allow that."""
+    for cname in records:
+        if cname.type == "CNAME" and any(
+            r.name == cname.name and not (r.type == "CNAME" and r.has_value(cname.value))
+            for r in records
+        ):
+            return cname.name
+    return None
+
+
+def _refuse_cname_beside_others(records: Sequence[Record]) -> None:
+    name = cname_conflict(records)
+    if name:
+        raise InvalidInputError(f"a CNAME must be the only record at {name}")
 
 
 def difference(old: Sequence[Record], new: Sequence[Record]) -> tuple[list[Record], list[Record]]:

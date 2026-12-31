@@ -51,8 +51,72 @@ def test_replace_records(api: FakeApi) -> None:
     assert isinstance(body, dict)
     assert [r["value"] for r in body["records"]["remove"]] == ["mx1.test", "mx2.test"]
     assert body["records"]["add"] == [
-        {"type": "MX", "name": "", "value": "new.test", "ttl": 3600, "prio": 5}
+        {"type": "MX", "name": "", "value": "new.test", "ttl": 900, "prio": 5}
     ]
+
+
+def test_replace_keeps_the_ttl_unless_asked(api: FakeApi) -> None:
+    api.records = [{"type": "A", "name": "example.com", "value": "192.0.2.7", "ttl": 900}]
+    cli.main(["-y", "dns-set", "example.com", "A", "@", "192.0.2.7"])
+    assert api.writes == []
+    cli.main(["-y", "dns-set", "example.com", "A", "@", "192.0.2.7", "--ttl", "60"])
+    assert len(api.writes) == 1
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["dns-add", "example.com", "CNAME", "www", "a.test"],
+        ["dns-set", "example.com", "CNAME", "www", "a.test"],
+        ["dns-set", "example.com", "CNAME", "new", "a.test", "b.test"],
+        ["dns-add", "example.com", "A", "alias", "192.0.2.1"],
+    ],
+)
+def test_cname_stands_alone(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], arguments: list[str]
+) -> None:
+    api.lists["/dns/zones"] = [{"name": "example.com"}]
+    api.records = [
+        {"type": "A", "name": "www.example.com", "value": "192.0.2.7", "ttl": 900},
+        {"type": "CNAME", "name": "alias.example.com", "value": "a.test", "ttl": 900},
+    ]
+    with pytest.raises(SystemExit):
+        cli.main(["-y", *arguments])
+    assert "must be the only record at" in capsys.readouterr().err
+    assert api.writes == []
+
+
+def test_cname_can_be_replaced(api: FakeApi) -> None:
+    api.records = [{"type": "CNAME", "name": "www.example.com", "value": "a.test", "ttl": 900}]
+    cli.main(["-y", "dns-set", "example.com", "CNAME", "www", "b.test"])
+    assert len(api.writes) == 1
+
+
+def test_secrets_are_not_shown(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+    data = '{"password": "hunter2", "nested": [{"auth_code": "hunter2"}]}'
+    cli.main(["-y", "raw", "POST", "contacts", "-d", data])
+    assert "hunter2" not in "".join(capsys.readouterr())
+    assert api.writes == [("POST", "/contacts", json.loads(data))]
+
+
+def test_nan_is_not_json(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["-y", "raw", "POST", "contacts", "-d", '{"id": NaN}'])
+    assert "not a JSON value: NaN" in capsys.readouterr().err
+
+
+def test_trying_a_transfer_needs_no_code(
+    api: FakeApi, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO())
+    api.tlds = [tld("aa", 5, 5)]
+    api.taken = {"s2s.aa"}
+    api.lists["/domains"] = []
+    api.objects["/customers/XX1"] = {}
+    api.objects["/domains/additional-data"] = []
+    api.objects["/resellers/settings"] = {}
+    cli.main(["transfer", "s2s.aa", "--owner", "XX1", "--dry-run"])
+    assert '"auth_code": "***"' in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

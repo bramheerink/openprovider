@@ -222,7 +222,7 @@ def add_zone_commands(command: AddCommand) -> None:
         zone.cmd_dns_add,
         "add a record: openprovider dns-add example.com A www 192.0.2.1",
     )
-    add_record_arguments(p)
+    add_record_arguments(p, dns.DEFAULT_TTL, "seconds (default: %(default)s)")
     p.add_argument("value", help=RECORD_VALUE)
     p = command("dns-rm", zone.cmd_dns_rm, "remove records")
     p.add_argument("zone")
@@ -231,7 +231,7 @@ def add_zone_commands(command: AddCommand) -> None:
     p.add_argument("value", nargs="?", help="only the record with this value")
     p.add_argument("--all", action="store_true", help="remove every match")
     p = command("dns-set", zone.cmd_dns_set, "replace all records of one type at one name")
-    add_record_arguments(p)
+    add_record_arguments(p, None, f"seconds (default: as it is now, or {dns.DEFAULT_TTL})")
     p.add_argument("values", nargs="+", help=f"{RECORD_VALUE}; one record for each")
     p = command("zone-create", zone.cmd_zone_create, "create a master zone")
     p.add_argument("zone")
@@ -279,6 +279,7 @@ def add_account_commands(command: AddCommand) -> None:
         account.cmd_api,
         "every operation of the API: openprovider api ssl.list_orders status=ACT",
     )
+    p.set_defaults(json=True)
     p.add_argument("operation", nargs="?", default="", help="section.name; a part lists matches")
     p.add_argument(
         "values",
@@ -358,9 +359,9 @@ def add_settings(parser: argparse.ArgumentParser, others: str = "the owner") -> 
     )
 
 
-def add_record_arguments(parser: argparse.ArgumentParser) -> None:
+def add_record_arguments(parser: argparse.ArgumentParser, ttl: int | None, ttl_help: str) -> None:
     parser.add_argument("zone")
     parser.add_argument("type")
     parser.add_argument("name", help=RECORD_NAME)
-    parser.add_argument("--ttl", type=int, default=dns.DEFAULT_TTL)
+    parser.add_argument("--ttl", type=int, default=ttl, help=ttl_help)
     parser.add_argument("--prio", type=int)

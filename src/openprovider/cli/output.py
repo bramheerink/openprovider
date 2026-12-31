@@ -11,7 +11,11 @@ from .. import preflight
 from ..client import Change, Client
 from .stdin import ask, is_yes
 
-SECRETS: Final = ("auth_code",)
+SECRETS: Final = (
+    *("allocation_token", "api_key", "auth_code", "ens_key", "ftld_token", "password"),
+    *("password_confirmation", "signature_secret", "trade_auth_key"),
+)
+HIDDEN: Final = "***"
 NO_COST: Final = "none"
 UNKNOWN_COST: Final = "unknown, Openprovider may charge for this"
 NO_DATE: Final = "0000-00-00 00:00:00"
@@ -31,9 +35,9 @@ def show_object(data: Mapping[str, object], *, as_json: bool) -> None:
 
 def _lines(value: object, name: str = "") -> Iterator[tuple[str, str]]:
     """Nested fields get a dotted name, and lists of objects a number from 1."""
+    if value in (None, "", NO_DATE):
+        return
     match value:
-        case None | "" | "0000-00-00 00:00:00":
-            return
         case bool():
             yield name, str(value).lower()
         case Mapping():
@@ -46,12 +50,24 @@ def _lines(value: object, name: str = "") -> Iterator[tuple[str, str]]:
             yield name, " ".join(str(value).split())
 
 
+def _without_secrets(value: object) -> object:
+    match value:
+        case Mapping():
+            return {k: HIDDEN if k in SECRETS else _without_secrets(v) for k, v in value.items()}
+        case list():
+            return [_without_secrets(item) for item in value]
+        case _:
+            return value
+
+
 def confirm(args: argparse.Namespace, change: Change) -> bool:
-    query = f"?{urllib.parse.urlencode(change.params, doseq=True)}" if change.params else ""
+    params = {k: HIDDEN if k in SECRETS else v for k, v in (change.params or {}).items()}
+    query = f"?{urllib.parse.urlencode(params, doseq=True, safe='*')}" if params else ""
     print(f"{change.method} {change.path}{query}", file=sys.stderr)
     if change.body is not None:
-        shown = {k: "***" if k in SECRETS else v for k, v in change.body.items()}
-        print(json.dumps(shown, indent=2, ensure_ascii=False), file=sys.stderr)
+        print(
+            json.dumps(_without_secrets(change.body), indent=2, ensure_ascii=False), file=sys.stderr
+        )
     if args.dry_run:
         print("(dry run, nothing sent)", file=sys.stderr)
         return False

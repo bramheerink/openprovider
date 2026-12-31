@@ -4,6 +4,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from decimal import Decimal
+from ipaddress import IPv4Address, IPv6Address
 from typing import Final
 
 from . import _validate, api, operations
@@ -231,6 +232,10 @@ def update_domain(domain: Domain, fields: JsonObject) -> Change:
     """Change any fields of api.domains.update_domain."""
     if not fields:
         raise InvalidInputError("nothing to change")
+    if fixed := {"id", "domain"} & fields.keys():
+        raise InvalidInputError(f"cannot be changed: {', '.join(sorted(fixed))}")
+    if empty := [name for name, value in fields.items() if value is None]:
+        raise InvalidInputError(f"no value for: {', '.join(empty)}")
     operations.check_values(api.domains.update_domain, {"id": domain.id, **fields})
     for name, value in fields.items():
         if name.endswith("_handle"):
@@ -240,7 +245,13 @@ def update_domain(domain: Domain, fields: JsonObject) -> Change:
     if "ns_group" in fields:
         _validate.text(str(fields["ns_group"]), "nameserver group")
     if "name_servers" in fields:
-        _validate.nameservers([get_str(n, "name") for n in get_objects(fields, "name_servers")])
+        nameservers = get_objects(fields, "name_servers")
+        _validate.nameservers([get_str(n, "name") for n in nameservers])
+        for n in nameservers:
+            if ip := get_str(n, "ip"):
+                _validate.ip_address(ip, IPv4Address, "IPv4")
+            if ip6 := get_str(n, "ip6"):
+                _validate.ip_address(ip6, IPv6Address, "IPv6")
     if fields.get("is_private_whois_enabled") and not domain.is_private_whois_allowed:
         raise InvalidInputError(f"{domain.name}: .{domain.name.extension} has no private WHOIS")
     return Change("PUT", f"domains/{domain.id}", fields)

@@ -31,7 +31,7 @@ def cmd_login(client: Client, args: argparse.Namespace) -> None:
     client.login()
     if args.new and not args.dry_run:
         _store(client.config)  # only now that they proved to be right
-    print("ok, token cached in", client.config.cache_dir)
+    print("ok, token cached in", client.config.cache_dir, file=sys.stderr)
 
 
 def _ask_credentials() -> Config:

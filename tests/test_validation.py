@@ -70,6 +70,20 @@ WRONG: dict[str, Callable[[], object]] = {
     ),
     "premium fee": lambda: Settings(owner="XX1", accept_premium_fee=Decimal("NaN")),
     "negative premium fee": lambda: Settings(owner="XX1", accept_premium_fee=Decimal(-1)),
+    "domain field id": lambda: domains.update_domain(DOMAIN, {"id": 9}),
+    "domain field without value": lambda: domains.update_domain(DOMAIN, {"is_locked": None}),
+    "nameserver address": lambda: domains.update_domain(
+        DOMAIN, {"name_servers": [{"name": "ns1.a.nl", "ip": "hello"}]}
+    ),
+    "SRV port": lambda: dns.make_record("a.nl", "SRV", "_x", "5 99999 sip.a.nl", priority=1),
+    "SRV address": lambda: dns.make_record("a.nl", "SRV", "_x", "5 1 192.0.2.1", priority=1),
+    "CAA flags": lambda: dns.make_record("a.nl", "CAA", "@", '256 issue "a.nl"'),
+    "two CNAMEs": lambda: dns.add_records(
+        "a.nl", [dns.make_record("a.nl", "CNAME", "www", v) for v in ("b.nl", "c.nl")]
+    ),
+    "phone without area": lambda: Details(phone="+31 0 1234567"),
+    "blank state": lambda: Details(state=" "),
+    "line break in vat": lambda: Details(vat="NL1\n"),
     "zone is a path": lambda: dns.delete_zone("../../domains/1"),
     "no records": lambda: dns.add_records("example.com", []),
     "A": lambda: dns.make_record("example.com", "A", "www", "2001:db8::1"),

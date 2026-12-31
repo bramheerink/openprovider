@@ -45,14 +45,23 @@ def cmd_dns_rm(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_dns_set(client: Client, args: argparse.Namespace) -> None:
     old = dns.find_records(client, args.zone, args.type, args.name)
+
+    def ttl(value: str) -> int:
+        """As asked; otherwise what the record has now, or its neighbours."""
+        if args.ttl is not None:
+            return int(args.ttl)
+        same = [r for r in old if r.has_value(value)]
+        return next((r.ttl for r in (*same, *old)), dns.DEFAULT_TTL)
+
     new = [
-        dns.make_record(args.zone, args.type, args.name, v, args.ttl, args.prio)
-        for v in args.values
+        dns.make_record(args.zone, args.type, args.name, v, ttl(v), args.prio) for v in args.values
     ]
     if dns.difference(old, new) == ([], []):
         print("nothing to change", file=sys.stderr)
         return
-    run_change(client, args, dns.replace_records(args.zone, old, new), NO_COST)
+    change = dns.replace_records(args.zone, old, new)
+    require(preflight.replaced_records(client, args.zone, old, new))
+    run_change(client, args, change, NO_COST)
 
 
 def cmd_zone_create(client: Client, args: argparse.Namespace) -> None:

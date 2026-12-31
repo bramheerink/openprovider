@@ -60,6 +60,10 @@ class Details:
             value = getattr(self, name)
             if value is not None:
                 _validate.text(value, name)
+        for name in ("suffix", "state", "vat", "registration_number"):
+            value = getattr(self, name)
+            if value:  # empty clears the field
+                _validate.text(value, name.replace("_", " "))
 
 
 def _parse(raw: JsonObject) -> Customer:
@@ -159,6 +163,8 @@ def parse_phone(text: str) -> JsonObject:
     country, area, subscriber = match.groups()
     if country != ITALY:  # the only place where the 0 stays in international numbers
         area = area.removeprefix("0")
+    if not area:
+        raise InvalidInputError(f"no area code in {text!r}")
     return {
         "country_code": country,
         "area_code": area,

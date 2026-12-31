@@ -1,6 +1,6 @@
 """Check whether a change would succeed, without sending it."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from decimal import Decimal
@@ -164,14 +164,34 @@ def new_zone(client: Client, zone: str) -> list[Check]:
 def new_record(client: Client, zone: str, record: dns.Record) -> list[Check]:
     if not _zone_exists(client, zone):
         return [Check("zone", False, "not found in this account")]
+    present = dns.list_zone_records(client, zone)
     exists = any(
         (r.type, r.name) == (record.type, record.name) and r.has_value(record.value)
-        for r in dns.list_zone_records(client, zone)
+        for r in present
     )
     return [
         Check("zone", True, "found"),
         Check("record", not exists, "already exists" if exists else "does not exist yet"),
+        _cname([*present, record], record.name),
     ]
+
+
+def replaced_records(
+    client: Client, zone: str, old: Sequence[dns.Record], new: Sequence[dns.Record]
+) -> list[Check]:
+    """Do the new records go together with those that stay?"""
+    present = dns.list_zone_records(client, zone)
+    stay = [r for r in present if not any(r.is_same_as(o) for o in old)]
+    return [_cname([*stay, *new], record.name) for record in new[:1]]
+
+
+def _cname(records: Iterable[dns.Record], name: str) -> Check:
+    conflict = dns.cname_conflict([r for r in records if r.name == name])
+    return Check(
+        "CNAME",
+        conflict is None,
+        "no conflict" if conflict is None else f"must be the only record at {name}",
+    )
 
 
 def _run(client: Client, *checks: Callable[[], Check]) -> list[Check]:

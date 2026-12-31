@@ -38,7 +38,10 @@ def cmd_register(client: Client, args: argparse.Namespace) -> None:
 def cmd_transfer(client: Client, args: argparse.Namespace) -> None:
     chosen = settings(args)
     require(preflight.transfer(client, args.domain, chosen, max_renew=args.max_renew))
-    auth_code = read_auth_code(args.auth_code)
+    if args.dry_run and args.auth_code is None:
+        auth_code = "not needed to try"  # shown as ***, like every code
+    else:
+        auth_code = read_auth_code(args.auth_code)
     run_change(client, args, domains.transfer_domain(args.domain, chosen, auth_code), None)
 
 

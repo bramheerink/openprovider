@@ -150,6 +150,7 @@ HELPERS = {
     "dns.make_record",
     "dns.relative_name",
     "dns.remove_records",
+    "dns.cname_conflict",
     "dns.replace_records",
     "dns.zone_name",
     "domains.get_domain_details",

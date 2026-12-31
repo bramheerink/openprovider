@@ -77,7 +77,7 @@ READS = [
     Read("verifications", "example.com                         verified"),
     Read("contracts", "signed 2026-01-02"),
     Read("reseller", "balance: 12.5\n"),
-    Read("login", "ok"),
+    Read("login", ""),
     Read("api customers.get_customer handle=XX1", '"handle": "XX1"'),
     Read("raw GET customers/XX1", '"handle": "XX1"'),
 ]
@@ -171,7 +171,7 @@ WRITES = [
         "dns-set example.com A www 192.0.2.9",
         "PUT",
         ZONE,
-        zone_update(remove=[OLD_A], add=[NEW_A]),
+        zone_update(remove=[OLD_A], add=[NEW_A | {"ttl": 900}]),
     ),
     Write("dns-rm example.com A www", "PUT", ZONE, zone_update(remove=[OLD_A])),
     Write(
