@@ -10,6 +10,7 @@ from typing import Final
 
 from ..errors import OpenproviderError
 from .login import connect
+from .output import printable, show_line
 from .parser import build_parser
 
 EXIT_ERROR: Final = 1
@@ -17,8 +18,17 @@ EXIT_INTERRUPTED: Final = 130
 EXIT_BROKEN_PIPE: Final = 141  # what a shell reports for SIGPIPE
 
 
+class _Formatter(logging.Formatter):
+    """Warnings can quote what the API says."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return printable(super().format(record))
+
+
 def main(argv: Sequence[str] | None = None) -> None:
-    logging.basicConfig(format="%(levelname)s %(message)s")
+    handler = logging.StreamHandler()
+    handler.setFormatter(_Formatter("%(levelname)s %(message)s"))
+    logging.basicConfig(handlers=[handler])
     args = build_parser().parse_args(argv)
     try:
         args.function(connect(args), args)
@@ -29,7 +39,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         sys.exit(EXIT_BROKEN_PIPE)
     except (OpenproviderError, ValueError) as e:
-        print("error:", e, file=sys.stderr)
+        show_line(f"error: {e}", sys.stderr)
         sys.exit(EXIT_ERROR)
     except EOFError:
         print("\nerror: no answer, so nothing was done", file=sys.stderr)

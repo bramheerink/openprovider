@@ -35,4 +35,7 @@ def parse_price(group: Mapping[str, object]) -> Price | None:
         return None
     if isinstance(amount, bool) or not isinstance(amount, (int, float)):
         raise UnexpectedResponseError(f"not a price: {amount!r}")
-    return Price(Decimal(str(amount)), get_str(price, "currency"))
+    value = Decimal(str(amount))
+    if not value.is_finite() or value < 0:
+        raise UnexpectedResponseError(f"not a price: {amount!r}")
+    return Price(value, get_str(price, "currency"))

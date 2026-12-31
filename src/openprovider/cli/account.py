@@ -9,7 +9,7 @@ from dataclasses import asdict, fields
 from .. import contracts, customers, operations
 from .._json import JsonObject, as_object, get_str
 from ..client import Change, Client
-from .output import NO_COST, UNKNOWN_COST, run_change, show_json, show_object
+from .output import NO_COST, UNKNOWN_COST, run_change, show_json, show_line, show_object
 from .stdin import STDIN
 
 
@@ -23,7 +23,7 @@ def cmd_contracts(client: Client, args: argparse.Namespace) -> None:
         return show_json([asdict(c) for c in rows])
     for c in rows:
         state = f"signed {c.sign_on_date[:10]}" if c.is_signed else "not signed"
-        print(f"{c.type:30} {state:18} {c.title}")
+        show_line(f"{c.type:30} {state:18} {c.title}")
 
 
 def cmd_raw(client: Client, args: argparse.Namespace) -> None:
@@ -52,7 +52,7 @@ def cmd_api(client: Client, args: argparse.Namespace) -> None:
         if not found or args.values:
             raise ValueError(f"no operation {args.operation!r}; openprovider api lists them")
         for name, function in found.items():
-            print(f"{name:45} {operations.summary(function)}")
+            show_line(f"{name:45} {operations.summary(function)}")
         return
     if args.describe:
         print(operations.describe(args.operation, function))
@@ -80,7 +80,7 @@ def cmd_contacts(client: Client, args: argparse.Namespace) -> None:
     if args.json:
         return show_json([c.raw for c in rows])
     for c in rows:
-        print(f"{c.handle:15} {c.company:30} {c.name:25} {c.email}")
+        show_line(f"{c.handle:15} {c.company:30} {c.name:25} {c.email}")
 
 
 def cmd_contact(client: Client, args: argparse.Namespace) -> None:
@@ -110,7 +110,7 @@ def cmd_contact_set(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_contact_rm(client: Client, args: argparse.Namespace) -> None:
     contact = customers.get_customer(client, args.handle)
-    print(f"{contact.handle}: {contact.company or contact.name}", file=sys.stderr)
+    show_line(f"{contact.handle}: {contact.company or contact.name}", sys.stderr)
     run_change(client, args, customers.delete_customer(contact), NO_COST)
 
 
@@ -119,7 +119,7 @@ def cmd_verifications(client: Client, args: argparse.Namespace) -> None:
     if args.json:
         return show_json(rows)
     for r in rows:
-        print(f"{get_str(r, 'domain'):35} {get_str(r, 'status'):15} {get_str(r, 'email')}")
+        show_line(f"{get_str(r, 'domain'):35} {get_str(r, 'status'):15} {get_str(r, 'email')}")
 
 
 def cmd_verify_email(client: Client, args: argparse.Namespace) -> None:

@@ -4,8 +4,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from . import _validate
 from ._json import JsonObject, as_object, get_int, get_object, get_str, get_strings
 from .client import Client
+from .errors import UnexpectedResponseError
 from .money import Price, parse_price
 
 TLD_CACHE: Final = "tlds.json"
@@ -33,12 +35,15 @@ class Tld:
 
 def _parse(raw: JsonObject) -> Tld:
     prices = get_object(raw, "prices")
+    min_years = get_int(raw, "min_period", 1)
+    if min_years < 1:
+        raise UnexpectedResponseError(f"min_period: expected at least 1 year, got {min_years}")
     return Tld(
         name=get_str(raw, "name"),
         member_price=parse_price(get_object(prices, "reseller_price")),
         list_price=parse_price(get_object(prices, "create_price")),
         renew_price=parse_price(get_object(prices, "renew_price")),
-        min_years=get_int(raw, "min_period", 1),
+        min_years=min_years,
         restrictions=get_strings(raw, "restrictions"),
     )
 
@@ -49,17 +54,19 @@ def list_tlds(client: Client, names: Sequence[str] = (), *, refresh: bool = Fals
     Fetching all of them takes the API about 20 seconds, so the list is cached for a
     day. refresh=True fetches it again.
     """
+    names = [_validate.extension(name) for name in names]
     params: JsonObject = {"with_price": True, "with_restrictions": True, "status": "ACT"}
     cached = None if refresh else client.read_cache(TLD_CACHE, TLD_MAX_AGE_SECONDS)
     if isinstance(cached, list):
         tlds = [_parse(as_object(r)) for r in cached]
         return [t for t in tlds if not names or t.name in names]
     if names:
-        return [_parse(r) for r in client.list_all("tlds", {**params, "extensions": list(names)})]
+        return [_parse(r) for r in client.list_all("tlds", {**params, "extensions": names})]
     rows = client.list_all("tlds", params)
     client.write_cache(TLD_CACHE, rows)
     return [_parse(r) for r in rows]
 
 
 def get_tld(client: Client, name: str) -> JsonObject:
-    return client.get(f"tlds/{name.lstrip('.')}", {"with_price": True, "with_restrictions": True})
+    params = {"with_price": True, "with_restrictions": True}
+    return client.get(f"tlds/{_validate.extension(name)}", params)

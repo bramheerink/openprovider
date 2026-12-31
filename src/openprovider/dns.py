@@ -160,7 +160,7 @@ def _checked_value(record_type: str, value: str) -> str:
         return _validate.host_name(value)
     if record_type in VALUE_FORMATS:
         pattern, example = VALUE_FORMATS[record_type]
-        match = re.fullmatch(pattern, value)
+        match = re.fullmatch(pattern, value, re.ASCII)
         if not match:
             raise InvalidInputError(f"write the value of {record_type} as {example}")
         if record_type == "CAA":
@@ -246,8 +246,8 @@ def difference(old: Sequence[Record], new: Sequence[Record]) -> tuple[list[Recor
 
 def create_zone(zone: str, template: str | None = None) -> Change:
     body: JsonObject = {"domain": parse_domain(zone).as_json(), "type": "master"}
-    if template:
-        body["template_name"] = template
+    if template is not None:
+        body["template_name"] = _validate.text(template, "template name")
     return Change("POST", "dns/zones", body)
 
 

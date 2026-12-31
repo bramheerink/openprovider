@@ -7,7 +7,7 @@ from decimal import Decimal
 from functools import partial
 
 from . import additional_data, api, contracts, dns, domains, tlds
-from ._json import get_object, get_objects, get_str
+from ._json import get_decimal, get_object, get_objects, get_str
 from .client import MAX_PARALLEL_REQUESTS, Client
 from .errors import ApiError, NotFoundError, UnexpectedResponseError
 from .money import Price
@@ -53,11 +53,10 @@ def get_cost(client: Client, domain: str, operation: str, years: int = 1) -> Cos
     """operation is "create", "renew", "transfer", "trade" or "restore"."""
     price, is_premium = domains.get_price(client, domain, operation, years)
     account = api.resellers.get_reseller(client)
-    balance = get_str(account, "balance")
     return Cost(
         price=price,
-        vat_percentage=Decimal(get_str(account, "vatperc") or "0"),
-        balance=Decimal(balance) if balance else None,
+        vat_percentage=get_decimal(account, "vatperc") or Decimal(0),
+        balance=get_decimal(account, "balance"),
         is_premium=is_premium,
     )
 

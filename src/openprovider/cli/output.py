@@ -2,10 +2,11 @@
 
 import argparse
 import json
+import re
 import sys
 import urllib.parse
 from collections.abc import Iterator, Mapping, Sequence
-from typing import Final
+from typing import Final, TextIO
 
 from .. import preflight
 from ..client import Change, Client
@@ -21,8 +22,24 @@ UNKNOWN_COST: Final = "unknown, Openprovider may charge for this"
 NO_DATE: Final = "0000-00-00 00:00:00"
 
 
+# What makes a terminal do something, or shows text in another order than it has.
+UNSAFE: Final = re.compile(
+    r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]"
+)
+
+
+def printable(text: str) -> str:
+    """Text that is safe to show: unsafe characters as in \\u001b, which JSON reads back."""
+    return UNSAFE.sub(lambda m: f"\\u{ord(m[0]):04x}", text)
+
+
+def show_line(text: str, file: TextIO | None = None) -> None:
+    """One line. Others can choose what is in it, such as the name of a contact."""
+    print(printable(text).replace("\n", "\\u000a"), file=file)
+
+
 def show_json(data: object) -> None:
-    print(json.dumps(data, indent=2, ensure_ascii=False))
+    print(printable(json.dumps(data, indent=2, ensure_ascii=False)))
 
 
 def show_object(data: Mapping[str, object], *, as_json: bool) -> None:
@@ -30,7 +47,7 @@ def show_object(data: Mapping[str, object], *, as_json: bool) -> None:
     if as_json:
         return show_json(data)
     for name, value in _lines(data):
-        print(f"{name}: {value}")
+        show_line(f"{name}: {value}")
 
 
 def _lines(value: object, name: str = "") -> Iterator[tuple[str, str]]:
@@ -65,11 +82,10 @@ def confirm(args: argparse.Namespace, change: Change) -> bool:
     given = [*urllib.parse.parse_qsl(query, keep_blank_values=True), *(change.params or {}).items()]
     params = [(k, HIDDEN if k in SECRETS else v) for k, v in given]
     shown_query = f"?{urllib.parse.urlencode(params, doseq=True, safe='*')}" if params else ""
-    print(f"{change.method} {path}{shown_query}", file=sys.stderr)
+    show_line(f"{change.method} {path}{shown_query}", sys.stderr)
     if change.body is not None:
-        print(
-            json.dumps(_without_secrets(change.body), indent=2, ensure_ascii=False), file=sys.stderr
-        )
+        body = json.dumps(_without_secrets(change.body), indent=2, ensure_ascii=False)
+        print(printable(body), file=sys.stderr)
     if args.dry_run:
         print("(dry run, nothing sent)", file=sys.stderr)
         return False
@@ -83,7 +99,7 @@ def confirm(args: argparse.Namespace, change: Change) -> bool:
 def require(checks: Sequence[preflight.Check]) -> None:
     """Show the checks, and stop when one failed."""
     for c in checks:
-        print(f"{'ok' if c.ok else 'FAILED':7} {c.subject}: {c.detail}", file=sys.stderr)
+        show_line(f"{'ok' if c.ok else 'FAILED':7} {c.subject}: {c.detail}", sys.stderr)
     failed = [c.subject for c in checks if not c.ok]
     if failed:
         raise ValueError(f"nothing sent, failed: {', '.join(failed)}")

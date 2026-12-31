@@ -1,11 +1,12 @@
 import io
 import json
+import logging
 
 import pytest
 from conftest import FakeApi, tld
 
 from openprovider import cli
-from openprovider.cli.output import show_object
+from openprovider.cli.output import printable, show_object
 from openprovider.cli.parser import build_parser
 
 
@@ -425,3 +426,40 @@ def test_too_many_checks_names_the_option(
     with pytest.raises(SystemExit):
         cli.main(["search", *patterns, "--max-checks", "1"])
     assert "or allow more with --max-checks" in capsys.readouterr().err
+
+
+UNSAFE = "a\x1b]0;title\x07\x9b2J\u202eb"
+
+
+def test_the_api_cannot_steer_the_terminal(
+    api: FakeApi, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.records = [{"type": "TXT", "name": "example.com", "value": f"{UNSAFE}\nfake", "ttl": 900}]
+    cli.main(["dns", "example.com"])
+    [line] = capsys.readouterr().out.splitlines()
+    assert line.isprintable()
+    assert r"a\u001b]0;title\u0007\u009b2J\u202eb\u000afake" in line
+
+
+def test_json_stays_the_same_value(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+    api.records = [{"type": "TXT", "name": "example.com", "value": UNSAFE, "ttl": 900}]
+    cli.main(["--json", "dns", "example.com"])
+    shown = capsys.readouterr().out
+    assert printable(shown) == shown
+    assert json.loads(shown)[0]["value"] == UNSAFE
+
+
+def test_errors_and_warnings_are_safe_to_show(
+    api: FakeApi, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.broken_answer = (500, json.dumps({"code": 1, "desc": UNSAFE}).encode())
+    with pytest.raises(SystemExit):
+        cli.main(["zones"])
+    assert "\x1b" not in capsys.readouterr().err
+    record = logging.LogRecord("x", logging.WARNING, "", 0, "%s", (UNSAFE,), None)
+    assert "\x1b" not in cli._Formatter().format(record)
+
+
+@pytest.mark.parametrize("text", ["café 日本 👩\u200d💻", "two\nlines", "a\tb"])
+def test_ordinary_text_is_shown_as_it_is(text: str) -> None:
+    assert printable(text) == text
