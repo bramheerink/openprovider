@@ -14,10 +14,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, fields
 from decimal import Decimal, InvalidOperation
 from importlib.metadata import PackageNotFoundError, version
-from typing import Final
+from typing import Final, NoReturn
 
 from . import additional_data, customers, dns, domains, operations, preflight, tlds
 from ._json import JsonObject, as_object, get_objects, get_str
+from .cli_help import ARGUMENTS, EXAMPLES
 from .client import Change, Client
 from .errors import OpenproviderError
 from .search import MAX_CHECKS, Criteria, search
@@ -25,12 +26,15 @@ from .search import MAX_CHECKS, Criteria, search
 DEFAULT_MAX_TLD_LENGTH: Final = 2
 DEFAULT_MAX_RENEW: Final = Decimal(15)
 EXIT_ERROR: Final = 1
+EXIT_USAGE: Final = 2
 EXIT_INTERRUPTED: Final = 130
 EXIT_BROKEN_PIPE: Final = 141  # what a shell reports for SIGPIPE
 STDIN: Final = "-"
 SECRETS: Final = ("auth_code",)
 NO_COST: Final = "none"
 UNKNOWN_COST: Final = "unknown, Openprovider may charge for this"
+RECORD_NAME: Final = "www or www.example.com; @ is the zone itself"
+RECORD_VALUE: Final = "address, host name or text; quote text with spaces"
 YES: Final = ("y", "yes", "j", "ja")
 
 type Command = Callable[[Client, argparse.Namespace], None]
@@ -126,6 +130,8 @@ def cmd_api(client: Client, args: argparse.Namespace) -> None:
     if args.describe:
         print(operations.describe(args.operation, function))
         return
+    if args.template:
+        return show_json(operations.template(function))
     values: JsonObject = {}
     for value in args.values:
         if value == STDIN:
@@ -588,14 +594,29 @@ def add_global_options(parser: argparse.ArgumentParser, default: object) -> None
     flag("--json", help_text="JSON output")
 
 
+class Parser(argparse.ArgumentParser):
+    """Shows the example when the arguments are wrong, not only what is missing."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        hint = f"{self.epilog}\n" if self.epilog else ""
+        self.exit(EXIT_USAGE, f"error: {message}\n\n{hint}More: {self.prog} --help\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="op", description="Openprovider command line tool")
+    parser = Parser(prog="op", description="Openprovider command line tool")
     add_global_options(parser, default=False)
     parser.add_argument("--version", action="version", version=f"%(prog)s {package_version()}")
     commands = parser.add_subparsers(metavar="command", required=True)
 
     def command(name: str, function: Command, help_text: str) -> argparse.ArgumentParser:
-        sub = commands.add_parser(name, help=help_text, description=help_text)
+        sub = commands.add_parser(
+            name,
+            help=help_text,
+            description=help_text,
+            epilog=f"Example:\n  {EXAMPLES[name]}",
+            formatter_class=argparse.RawDescriptionHelpFormatter,
+        )
         # SUPPRESS: when absent here, keep the value given before the command.
         add_global_options(sub, default=argparse.SUPPRESS)
         sub.set_defaults(function=function)
@@ -671,13 +692,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("fields", nargs="+", metavar="field=value")
     p = command("autorenew", cmd_autorenew, "set automatic renewal")
     p.add_argument("domain")
-    p.add_argument("value", choices=["on", "off", "default"])
+    p.add_argument(
+        "value", choices=["on", "off", "default"], help="default follows the account setting"
+    )
     p = command("privacy", cmd_privacy, "show or set whether WHOIS hides the contacts")
     p.add_argument("domain")
-    p.add_argument("value", nargs="?", choices=["on", "off"])
+    p.add_argument("value", nargs="?", choices=["on", "off"], help="leave out to only show it")
     p = command("lock", cmd_lock, "set the transfer lock")
     p.add_argument("domain")
-    p.add_argument("value", choices=["on", "off"])
+    p.add_argument("value", choices=["on", "off"], help="on prevents transfers to others")
     p = command("renew", cmd_renew, "renew a domain")
     p.add_argument("domain")
     p.add_argument("--period", type=int, default=1, help="years")
@@ -700,16 +723,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--type")
     p = command("dns-add", cmd_dns_add, "add a record: op dns-add example.com A www 192.0.2.1")
     add_record_arguments(p)
-    p.add_argument("value")
+    p.add_argument("value", help=RECORD_VALUE)
     p = command("dns-rm", cmd_dns_rm, "remove records")
     p.add_argument("zone")
     p.add_argument("type")
-    p.add_argument("name")
-    p.add_argument("value", nargs="?")
+    p.add_argument("name", help=RECORD_NAME)
+    p.add_argument("value", nargs="?", help="only the record with this value")
     p.add_argument("--all", action="store_true", help="remove every match")
     p = command("dns-set", cmd_dns_set, "replace all records of one type at one name")
     add_record_arguments(p)
-    p.add_argument("values", nargs="+")
+    p.add_argument("values", nargs="+", help=f"{RECORD_VALUE}; one record for each")
     p = command("zone-create", cmd_zone_create, "create a master zone")
     p.add_argument("zone")
     p.add_argument("--template")
@@ -717,13 +740,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("zone")
     command("nsgroups", cmd_nsgroups, "list nameserver groups")
     p = command("nsgroup-add", cmd_nsgroup_add, "create a nameserver group")
-    p.add_argument("name")
+    p.add_argument("name", help="name of the group; op nsgroups lists them")
     p.add_argument("nameservers", nargs="+")
     p = command("nsgroup-set", cmd_nsgroup_set, "replace the nameservers of a group")
-    p.add_argument("name")
+    p.add_argument("name", help="name of the group; op nsgroups lists them")
     p.add_argument("nameservers", nargs="+")
     p = command("nsgroup-rm", cmd_nsgroup_rm, "remove a nameserver group")
-    p.add_argument("name")
+    p.add_argument("name", help="name of the group; op nsgroups lists them")
 
     command("contacts", cmd_contacts, "list contact handles")
     p = command("contact", cmd_contact, "show a contact handle")
@@ -752,11 +775,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="fields of the operation, nested ones as JSON; - reads a JSON object from stdin",
     )
     p.add_argument("--describe", action="store_true", help="show the fields of the operation")
+    p.add_argument(
+        "--template",
+        action="store_true",
+        help="print all fields as JSON to fill in, remove from, and pass back with -",
+    )
     p = command("raw", cmd_raw, "any API call: op raw GET domains -p limit=5")
     p.add_argument("method")
     p.add_argument("path")
     p.add_argument("-p", "--param", action="append", default=[], help="query parameter k=v")
     p.add_argument("-d", "--data", help="JSON body")
+
+    for sub in commands.choices.values():
+        for argument in sub._actions:
+            argument.help = argument.help or ARGUMENTS[argument.dest]
     return parser
 
 
@@ -800,7 +832,7 @@ def add_settings(parser: argparse.ArgumentParser) -> None:
 def add_record_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("zone")
     parser.add_argument("type")
-    parser.add_argument("name", help="relative to the zone; @ is the zone itself")
+    parser.add_argument("name", help=RECORD_NAME)
     parser.add_argument("--ttl", type=int, default=dns.DEFAULT_TTL)
     parser.add_argument("--prio", type=int)
 

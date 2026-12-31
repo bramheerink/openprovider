@@ -3,13 +3,22 @@
 import inspect
 import json
 import re
-from collections.abc import Callable, Mapping
-from types import ModuleType
+from collections.abc import Callable, Mapping, Sequence
+from types import ModuleType, UnionType
+from typing import Final, get_args, get_origin, get_type_hints, is_typeddict
 
 from . import api
 from .client import Client
 
 type Operation = Callable[..., object]
+
+# call() refuses values that still have one of these.
+PLACEHOLDERS: Final[Mapping[object, str]] = {
+    str: "<text>",
+    int: "<whole number>",
+    float: "<number>",
+    bool: "<true or false>",
+}
 
 
 def all_operations() -> dict[str, Operation]:
@@ -47,6 +56,22 @@ def describe(name: str, function: Operation) -> str:
     return "\n    ".join(usage) + "\n\n" + (inspect.getdoc(function) or "")
 
 
+def template(function: Operation) -> dict[str, object]:
+    """Every field with a placeholder that tells its type, nested ones written out."""
+    hints = get_type_hints(function)
+    return {name: _placeholder(hints[name]) for name in fields(function)}
+
+
+def _placeholder(kind: object) -> object:
+    if get_origin(kind) is UnionType:
+        return _placeholder(get_args(kind)[0])  # the other one is None
+    if get_origin(kind) is Sequence:
+        return [_placeholder(get_args(kind)[0])]
+    if is_typeddict(kind):
+        return {name: _placeholder(hint) for name, hint in get_type_hints(kind).items()}
+    return PLACEHOLDERS[kind]
+
+
 def split_value(text: str) -> tuple[str, str]:
     name, separator, value = text.partition("=")
     if not separator:
@@ -77,9 +102,20 @@ def call(client: Client, function: Operation, values: Mapping[str, object]) -> o
     ]
     if missing:
         raise ValueError(f"missing: {', '.join(missing)}")
+    unfilled = [name for name, value in values.items() if _has_placeholder(value)]
+    if unfilled:
+        raise ValueError(f"fill in or remove the placeholders in: {', '.join(unfilled)}")
     if "client" in inspect.signature(function).parameters:
         return function(client, **values)
     return function(**values)
+
+
+def _has_placeholder(value: object) -> bool:
+    if isinstance(value, Mapping):
+        return any(_has_placeholder(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_has_placeholder(v) for v in value)
+    return value in PLACEHOLDERS.values()
 
 
 def _field(function: Operation, name: str) -> inspect.Parameter:

@@ -60,7 +60,8 @@ The price list takes the API about 20 seconds and is then cached for a day;
 
 ## Other commands
 
-`op --help` lists everything, `op <command> --help` explains one.
+`op --help` lists everything. `op <command> --help` explains what a command needs, in
+which format, with an example; you also get the example when something is missing.
 
 ```sh
 op check example.nl example.eu           # availability + registration price
@@ -100,6 +101,7 @@ op api                                   # every operation of the API ...
 op api ssl                               # ... or one section
 op api domains.suggest_name_domain --describe  # its fields
 op api domains.suggest_name_domain name=example limit=5
+op api customers.create_customer --template > owner.json   # fill in, then:
 op api customers.create_customer - < owner.json
 op raw GET domains -p limit=5            # any path, exactly as you type it
 ```

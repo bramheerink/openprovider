@@ -157,3 +157,26 @@ def test_functions_are_called_what_the_api_calls_them() -> None:
         and name not in operation_names
     }
     assert own_names == HELPERS
+
+
+def test_every_operation_has_a_template() -> None:
+    for function in operations.all_operations().values():
+        assert operations.template(function).keys() == operations.fields(function).keys()
+
+
+def test_template_writes_out_nested_fields() -> None:
+    template = operations.template(api.dns.create_group)
+    assert template == {
+        "name_servers": [
+            {"id": "<whole number>", "ip": "<text>", "ip6": "<text>", "name": "<text>"}
+            | {"seq_nr": "<whole number>"}
+        ],
+        "ns_group": "<text>",
+    }
+
+
+def test_template_must_be_filled_in(recorder: RecordingClient) -> None:
+    template = operations.template(api.dns.create_group)
+    with pytest.raises(ValueError, match="placeholders in: name_servers"):
+        operations.call(recorder, api.dns.create_group, {**template, "ns_group": "mine"})
+    assert recorder.requests == []

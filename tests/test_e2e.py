@@ -6,6 +6,7 @@ Add a command or a public library function without a case here and the last test
 import argparse
 import inspect
 import json
+import shlex
 import subprocess
 import sys
 import threading
@@ -27,6 +28,7 @@ from openprovider import (
     search,
     tlds,
 )
+from openprovider.cli_help import EXAMPLES
 
 ZONE = "/dns/zones/example.com"
 DOMAIN = "/domains/7"
@@ -385,6 +387,28 @@ def test_failure_has_exit_status(account: FakeApi) -> None:
         run_op("domain", "missing.com", "--json")
     assert (e.value.returncode, e.value.stdout) == (cli.EXIT_ERROR, "")
     assert "domain not found" in e.value.stderr
+
+
+def test_every_example_is_accepted() -> None:
+    parser = cli.build_parser()
+    for command, example in EXAMPLES.items():
+        program, *arguments = shlex.split(example.partition(" > ")[0])
+        assert (program, arguments[0]) == ("op", command)
+        parser.parse_args(arguments)
+
+
+def test_help_explains_format_and_gives_an_example() -> None:
+    text = run_op("contact-add", "--help")
+    assert '"+31 20 1234567"' in text
+    assert EXAMPLES["contact-add"] in text
+
+
+def test_wrong_arguments_show_how_it_should_be() -> None:
+    with pytest.raises(subprocess.CalledProcessError) as e:
+        run_op("register", "example.li")
+    assert e.value.returncode == cli.EXIT_USAGE
+    assert "required: --owner" in e.value.stderr
+    assert EXAMPLES["register"] in e.value.stderr
 
 
 def test_every_command_has_a_case() -> None:
