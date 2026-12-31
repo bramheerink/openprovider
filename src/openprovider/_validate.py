@@ -13,6 +13,7 @@ from urllib.parse import unquote
 from .errors import InvalidInputError
 
 MAX_YEARS: Final = 10  # the limit of every registry
+MIN_NAMESERVERS: Final = 2
 MAX_BYTE: Final = 2**8 - 1
 MAX_UINT16: Final = 2**16 - 1
 MAX_TIMEOUT_SECONDS: Final = 3600
@@ -92,8 +93,8 @@ def _ascii_name(text: str, what: str) -> str:
 
 def nameservers(names: Sequence[str]) -> list[str]:
     result = [domain_name(name, "nameserver") for name in names]
-    if not result:
-        raise InvalidInputError("no nameservers given")
+    if len(result) < MIN_NAMESERVERS:
+        raise InvalidInputError(f"give at least {MIN_NAMESERVERS} nameservers")
     if len(set(result)) < len(result):
         raise InvalidInputError(f"the same nameserver twice: {', '.join(result)}")
     return result

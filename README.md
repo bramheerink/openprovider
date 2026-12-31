@@ -98,6 +98,7 @@ openprovider trade example.be --owner XX654321-NL  # change of owner through the
 openprovider domains                               # all domains: status, expiry, autorenew, NS
 openprovider domain example.com                    # everything about one domain
 openprovider ns example.com ns1.example.net ns2.example.net
+openprovider ns example.com ns1.example.com=192.0.2.1 ns2.example.net   # with its address
 openprovider nsgroup-add mine ns1.example.net ns2.example.net   # reuse with --ns-group mine
 openprovider autorenew example.com on
 openprovider privacy example.com on                # hide the contacts from WHOIS
@@ -129,6 +130,12 @@ openprovider raw GET domains -p limit=5            # any path, exactly as you ty
 
 Every command that changes something prints the request and asks
 `Apply? [y/N]`. `-y` skips the question.
+
+`ns`, `set` and `nsgroup-set` refuse other nameservers while DNSSEC is on: the registry would
+keep the keys of the old ones, and the domain becomes unreachable. Turn it off first, send the
+new `dnssec_keys` along with `set`, or pass `--accept-dnssec` when the new nameservers sign with
+the same keys. In your own code that is `accept_dnssec=True`; without it you get a
+`DnssecError`.
 
 `--dry-run` (`-n`) sends nothing, but does check whether it would work. The exit
 status tells the result. Every change also says what it costs, and the same checks

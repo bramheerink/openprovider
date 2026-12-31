@@ -63,6 +63,11 @@ WRONG: dict[str, Callable[[], object]] = {
     "autorenew setting": lambda: Settings(owner="XX1", autorenew="yes"),
     "nameservers and group": lambda: Settings(owner="XX1", nameservers=["a.nl"], ns_group="b"),
     "no nameservers": lambda: domains.set_nameservers(DOMAIN, []),
+    "one nameserver": lambda: domains.set_nameservers(DOMAIN, ["ns1.a.nl"]),
+    "one nameserver in a group": lambda: dns.create_group("mine", ["ns1.a.nl"]),
+    "nameservers and a group": lambda: domains.update_domain(
+        DOMAIN, {"ns_group": "mine", "name_servers": [{"name": "ns1.a.nl"}, {"name": "ns2.a.nl"}]}
+    ),
     "nameserver twice": lambda: domains.set_nameservers(DOMAIN, ["ns1.a.nl", "NS1.a.nl."]),
     "nameserver is an address": lambda: domains.set_nameservers(DOMAIN, ["192.0.2.1"]),
     "nameserver is a url": lambda: dns.create_group("mine", ["http://ns1.example.net"]),

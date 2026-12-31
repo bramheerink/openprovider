@@ -1,7 +1,7 @@
 import pytest
 from conftest import FakeApi
 
-from openprovider import Client, InvalidInputError, NotFoundError, dns
+from openprovider import Client, DnssecError, InvalidInputError, NotFoundError, dns
 from openprovider._json import JsonObject
 from openprovider.dns import Record
 
@@ -132,3 +132,19 @@ def test_replace_leaves_equal_records_alone() -> None:
 def test_another_ttl_is_a_change() -> None:
     old, new = Record("A", "", "192.0.2.1", 900), Record("A", "", "192.0.2.1", 60)
     assert dns.difference([old], [new]) == ([old], [new])
+
+
+def test_group_with_a_signed_domain(api: FakeApi, client: Client) -> None:
+    def domain(name: str, group: str, *, signed: bool) -> dict[str, object]:
+        parts = {"name": name, "extension": "com"}
+        return {"id": 1, "domain": parts, "ns_group": group, "is_dnssec_enabled": signed}
+
+    api.lists["/domains"] = [domain("a", "mine", signed=False), domain("b", "other", signed=True)]
+    names = ["ns1.other.net", "ns2.other.net"]
+    client.apply(dns.update_group("mine", names))
+    api.lists["/domains"].append(domain("c", "mine", signed=True))
+    with pytest.raises(DnssecError, match=r"c\.com"):
+        client.apply(dns.update_group("mine", names))
+    assert len(api.writes) == 1
+    client.apply(dns.update_group("mine", names, accept_dnssec=True))
+    assert len(api.writes) == 2

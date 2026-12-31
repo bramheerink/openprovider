@@ -5,8 +5,17 @@ from decimal import Decimal
 import pytest
 from conftest import FakeApi, tld
 
-from openprovider import Change, Client, NotFoundError, PremiumNameError, domains
-from openprovider.domains import DomainName, Settings
+from openprovider import (
+    Change,
+    Client,
+    DnssecError,
+    InvalidInputError,
+    NotFoundError,
+    PremiumNameError,
+    domains,
+)
+from openprovider._json import JsonObject
+from openprovider.domains import DomainName, Nameserver, Settings
 
 OWNER_ONLY = {
     "owner_handle": "XX1",
@@ -71,7 +80,7 @@ def test_settings_with_everything() -> None:
         admin="XX2",
         tech="XX2",
         autorenew="off",
-        nameservers=["ns1.example.net"],
+        nameservers=["ns1.example.net", "ns2.example.net=192.0.2.1"],
         additional_data={"legal_type": "CCT"},
     )
     assert settings.handles == ["XX1", "XX2"]
@@ -80,7 +89,10 @@ def test_settings_with_everything() -> None:
         "admin_handle": "XX2",
         "tech_handle": "XX2",
         "autorenew": "off",
-        "name_servers": [{"name": "ns1.example.net", "seq_nr": 0}],
+        "name_servers": [
+            {"name": "ns1.example.net", "seq_nr": 0},
+            {"name": "ns2.example.net", "seq_nr": 1, "ip": "192.0.2.1"},
+        ],
         "additional_data": {"legal_type": "CCT"},
     }
 
@@ -90,7 +102,7 @@ def test_settings_with_everything() -> None:
     [
         (Settings(owner="XX1"), True),
         (Settings(owner="XX1", ns_group="mine"), False),
-        (Settings(owner="XX1", nameservers=["ns1.example.net"]), False),
+        (Settings(owner="XX1", nameservers=["ns1.example.net", "ns2.example.net"]), False),
     ],
 )
 def test_transfer_keeps_nameservers_unless_told_otherwise(
@@ -99,6 +111,66 @@ def test_transfer_keeps_nameservers_unless_told_otherwise(
     body = domains.transfer_domain("example.com", settings, "c0de").body
     assert body is not None
     assert body.get("import_nameservers_from_registry", False) is imports
+
+
+OTHER = ["ns1.other.net", "ns2.other.net"]
+KEY: JsonObject = {"alg": 13, "flags": 257, "protocol": 3, "pub_key": "a2V5"}
+
+
+def test_other_nameservers_do_not_break_dnssec(example: domains.Domain) -> None:
+    signed = replace(example, raw={"is_dnssec_enabled": True})
+    names = domains.set_nameservers(signed, OTHER, accept_dnssec=True).body
+    assert names is not None
+    changes: list[JsonObject] = [
+        dict(names),
+        {"ns_group": "mine"},
+        {**names, "is_dnssec_enabled": False},
+    ]
+    for fields in changes:
+        with pytest.raises(DnssecError, match=r"DNSSEC is on for example\.com"):
+            domains.update_domain(signed, fields)
+        assert domains.update_domain(signed, fields, accept_dnssec=True).body == fields
+        assert domains.update_domain(example, fields).body == fields
+    assert domains.update_domain(signed, {**names, "dnssec_keys": [KEY]})
+    assert domains.update_domain(signed, {"is_dnssec_enabled": False})
+    assert domains.set_nameservers(signed, ["NS2.example.net.", "ns1.example.net"])
+    with pytest.raises(DnssecError):
+        domains.trade_domain(signed, Settings(owner="XX1", nameservers=OTHER))
+
+
+def test_nameserver_in_the_domain_itself_needs_an_address(example: domains.Domain) -> None:
+    inside = ["NS1.example.com.", "ns2.example.net"]
+    settings = Settings(owner="XX1", nameservers=inside)
+    changes: list[Callable[[], Change]] = [
+        lambda: domains.set_nameservers(example, inside),
+        lambda: domains.update_domain(
+            example, {"name_servers": [{"name": n, "seq_nr": i} for i, n in enumerate(inside)]}
+        ),
+        lambda: domains.create_domain("example.com", settings),
+        lambda: domains.transfer_domain("example.com", settings, "c0de"),
+        lambda: domains.trade_domain(example, settings),
+    ]
+    for change in changes:
+        with pytest.raises(InvalidInputError, match=r"ns1\.example\.com=192"):
+            change()
+    assert domains.create_domain("my-example.com", settings)
+    given = domains.set_nameservers(
+        example, [Nameserver("ns1.example.com", ip6="2001:db8::1"), "ns2.example.net"]
+    )
+    assert given.body == {
+        "name_servers": [
+            {"name": "ns1.example.com", "seq_nr": 0, "ip6": "2001:db8::1"},
+            {"name": "ns2.example.net", "seq_nr": 1},
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    "text", ["ns1.a.nl=", "ns1.a.nl=x", "ns1.a.nl=192.0.2.1,192.0.2.2", "ns1.a.nl=::1,::2", "=::1"]
+)
+def test_not_a_nameserver(text: str) -> None:
+    with pytest.raises(InvalidInputError):
+        domains.parse_nameserver(text)
 
 
 def test_delete_options(example: domains.Domain) -> None:

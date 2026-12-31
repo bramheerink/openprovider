@@ -6,7 +6,7 @@ import sys
 from .. import dns, preflight
 from .._json import get_objects, get_str
 from ..client import Client
-from .output import NO_COST, require, run_change, show_json, show_line
+from .output import NO_COST, require, run_change, show_difference, show_json, show_line
 
 
 def cmd_zones(client: Client, args: argparse.Namespace) -> None:
@@ -89,7 +89,15 @@ def cmd_nsgroup_add(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_nsgroup_set(client: Client, args: argparse.Namespace) -> None:
-    run_change(client, args, dns.update_group(args.name, args.nameservers), NO_COST)
+    change = dns.update_group(args.name, args.nameservers, accept_dnssec=args.accept_dnssec)
+    old = next((g for g in dns.list_groups(client) if get_str(g, "ns_group") == args.name), {})
+    names = [
+        [get_str(n, "name").lower() for n in get_objects(group, "name_servers")]
+        for group in (old, change.body or {})
+    ]
+    show_difference(*names)
+    require(preflight.group_nameservers(client, args.name, accept_dnssec=args.accept_dnssec))
+    run_change(client, args, change, NO_COST)
 
 
 def cmd_nsgroup_rm(client: Client, args: argparse.Namespace) -> None:

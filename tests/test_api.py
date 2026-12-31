@@ -150,6 +150,7 @@ HELPERS = {
     "dns.make_record",
     "dns.relative_name",
     "dns.remove_records",
+    "dns.signed_domains",
     "dns.cname_conflict",
     "dns.replace_records",
     "dns.zone_name",
@@ -158,6 +159,7 @@ HELPERS = {
     "domains.parse_domain",
     "domains.set_autorenew",
     "domains.set_lock",
+    "domains.parse_nameserver",
     "domains.set_nameservers",
     "domains.set_private_whois",
 }

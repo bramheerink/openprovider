@@ -86,7 +86,7 @@ READS = [
 
 WRITES = [
     Write(
-        "register s2s.aa --owner XX1 --ns ns1.example.net --data legal_type=CCT",
+        "register s2s.aa --owner XX1 --ns ns1.example.net ns2.example.net --data legal_type=CCT",
         "POST",
         "/domains",
         {
@@ -95,7 +95,10 @@ WRITES = [
             **OWNER,
             "autorenew": "default",
             "additional_data": {"legal_type": "CCT"},
-            "name_servers": [{"name": "ns1.example.net", "seq_nr": 0}],
+            "name_servers": [
+                {"name": "ns1.example.net", "seq_nr": 0},
+                {"name": "ns2.example.net", "seq_nr": 1},
+            ],
         },
     ),
     Write(
@@ -124,10 +127,20 @@ WRITES = [
         },
     ),
     Write(
-        "ns example.com ns2.example.net",
+        "ns example.com ns1.example.com=192.0.2.1,2001:db8::1 ns2.example.net",
         "PUT",
         DOMAIN,
-        {"name_servers": [{"name": "ns2.example.net", "seq_nr": 0}]},
+        {
+            "name_servers": [
+                {
+                    "name": "ns1.example.com",
+                    "seq_nr": 0,
+                    "ip": "192.0.2.1",
+                    "ip6": "2001:db8::1",
+                },
+                {"name": "ns2.example.net", "seq_nr": 1},
+            ]
+        },
     ),
     Write(
         "set example.com comments=hi is_locked=true",
@@ -151,10 +164,15 @@ WRITES = [
         },
     ),
     Write(
-        "nsgroup-set mine ns3.example.net",
+        "nsgroup-set mine ns3.example.net ns4.example.net",
         "PUT",
         "/dns/nameservers/groups/mine",
-        {"name_servers": [{"name": "ns3.example.net", "seq_nr": 0}]},
+        {
+            "name_servers": [
+                {"name": "ns3.example.net", "seq_nr": 0},
+                {"name": "ns4.example.net", "seq_nr": 1},
+            ]
+        },
     ),
     Write("nsgroup-rm mine", "DELETE", "/dns/nameservers/groups/mine", None),
     Write("lock example.com off", "PUT", DOMAIN, {"is_locked": False}),

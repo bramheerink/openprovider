@@ -111,6 +111,14 @@ def require(checks: Sequence[preflight.Check]) -> None:
         raise ValueError(f"nothing sent, failed: {', '.join(failed)}")
 
 
+def show_difference(old: Sequence[str], new: Sequence[str]) -> None:
+    """What goes away and what comes, in the order given."""
+    for sign, these, others in (("-", old, new), ("+", new, old)):
+        for text in these:
+            if text not in others:
+                show_line(f"{'':7} {sign} {text}", sys.stderr)
+
+
 def run_change(client: Client, args: argparse.Namespace, change: Change, cost: str | None) -> None:
     """Send a change after asking. cost is None when the checks already showed it."""
     if cost:

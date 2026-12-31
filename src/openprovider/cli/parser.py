@@ -17,6 +17,10 @@ from .stdin import only_stdin
 DEFAULT_MAX_TLD_LENGTH: Final = 2
 DEFAULT_MAX_RENEW: Final = Decimal(15)
 EXIT_USAGE: Final = 2
+NAMESERVERS: Final = (
+    "at least two, as in ns1.example.net; those in the domain itself need an address: "
+    "ns1.example.com=192.0.2.1,2001:db8::1"
+)
 RECORD_NAME: Final = "www or www.example.com; @ is the zone itself"
 RECORD_VALUE: Final = "address, host name or text; quote text with spaces"
 
@@ -194,7 +198,8 @@ def add_domain_commands(command: AddCommand) -> None:
     p.add_argument("domain")
     p = command("ns", domain.cmd_ns, "show or set nameservers")
     p.add_argument("domain")
-    p.add_argument("nameservers", nargs="*")
+    p.add_argument("nameservers", nargs="*", help=NAMESERVERS)
+    add_accept_dnssec(p)
     p = command(
         "set",
         domain.cmd_set,
@@ -202,6 +207,7 @@ def add_domain_commands(command: AddCommand) -> None:
     )
     p.add_argument("domain")
     p.add_argument("fields", nargs="+", metavar="field=value")
+    add_accept_dnssec(p)
     p = command("autorenew", domain.cmd_autorenew, "set automatic renewal")
     p.add_argument("domain")
     p.add_argument(
@@ -265,6 +271,7 @@ def add_zone_commands(command: AddCommand) -> None:
     p = command("nsgroup-set", zone.cmd_nsgroup_set, "replace the nameservers of a group")
     p.add_argument("name", help="name of the group; openprovider nsgroups lists them")
     p.add_argument("nameservers", nargs="+")
+    add_accept_dnssec(p)
     p = command("nsgroup-rm", zone.cmd_nsgroup_rm, "remove a nameserver group")
     p.add_argument("name", help="name of the group; openprovider nsgroups lists them")
 
@@ -360,6 +367,14 @@ def add_privacy(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--privacy", action="store_true", help="hide the contacts from WHOIS")
 
 
+def add_accept_dnssec(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--accept-dnssec",
+        action="store_true",
+        help="other nameservers although DNSSEC is on, which can make the domain unreachable",
+    )
+
+
 def add_auth_code(parser: argparse.ArgumentParser, help_text: str) -> None:
     parser.add_argument("--auth-code", type=only_stdin, metavar="-", help=help_text)
 
@@ -382,7 +397,7 @@ def add_settings(
     parser.add_argument("--tech", help=f"contact handle (default: {others})")
     parser.add_argument("--billing", help=f"contact handle (default: {others})")
     parser.add_argument("--autorenew", choices=["on", "off", "default"])
-    parser.add_argument("--ns", nargs="+", action="extend", default=[], help="nameservers")
+    parser.add_argument("--ns", nargs="+", action="extend", default=[], help=NAMESERVERS)
     parser.add_argument("--ns-group", help="nameserver group")
     parser.add_argument(
         "--data",
