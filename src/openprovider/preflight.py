@@ -142,6 +142,7 @@ def trade(
         *_run(
             client,
             lambda: _cost(client, domain, "trade"),
+            lambda: _premium(client, domain, "trade", settings.accept_premium_fee),
             *_group(client, settings),
             *_contacts(client, settings.handles),
         ),
