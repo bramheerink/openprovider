@@ -185,6 +185,7 @@ def add_domain_commands(command: AddCommand) -> None:
     p.add_argument("domain")
     p.add_argument("--auth-code", help="when the extension needs one; - reads it from stdin")
     add_settings(p, others="stays as it is")
+    add_accept_premium(p)
 
     p = command("domains", domain.cmd_domains, "list your domains")
     p.add_argument("pattern", nargs="?", help="part of the name, or a pattern with *")

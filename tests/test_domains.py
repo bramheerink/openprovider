@@ -125,15 +125,22 @@ def test_trade_keeps_what_is_not_given(example: domains.Domain) -> None:
     }
 
 
+def test_trade_does_not_send_the_accepted_price(example: domains.Domain) -> None:
+    body = domains.trade_domain(example, _agree(Decimal(5))).body
+    assert body is not None
+    assert "accept_premium_fee" not in body
+
+
 @pytest.mark.parametrize(
     ("change", "price"),
     [
         (lambda d, fee: domains.create_domain(str(d.name), _agree(fee)), 5),
         (lambda d, fee: domains.transfer_domain(str(d.name), _agree(fee), "c0de"), 5),
+        (lambda d, fee: domains.trade_domain(d, _agree(fee)), 5),
         (lambda d, fee: domains.renew_domain(d, 2, accept_premium_fee=fee), 16),
         (lambda d, fee: domains.restore_domain(d, accept_premium_fee=fee), 5),
     ],
-    ids=["register", "transfer", "renew", "restore"],
+    ids=["register", "transfer", "trade", "renew", "restore"],
 )
 def test_premium_name_costs_nothing_until_its_price_is_accepted(
     api: FakeApi,

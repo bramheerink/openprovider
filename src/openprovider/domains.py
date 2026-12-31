@@ -494,8 +494,8 @@ def trade_domain(domain: Domain, settings: Settings, auth_code: str | None = Non
 
     Contacts that are not in the settings stay as they are, and so does the rest.
     """
-    if settings.private_whois or settings.accept_premium_fee is not None:
-        raise InvalidInputError("a change of owner cannot set private WHOIS or a premium fee")
+    if settings.private_whois:
+        raise InvalidInputError("a change of owner cannot set private WHOIS")
     if settings.owner == get_str(domain.raw, "owner_handle"):
         raise InvalidInputError(f"{settings.owner} already owns {domain.name}")
     contacts = {
@@ -510,9 +510,11 @@ def trade_domain(domain: Domain, settings: Settings, auth_code: str | None = Non
         **{name: value for name, value in contacts.items() if value},
         **settings.extras(),
     }
+    body.pop("accept_premium_fee", None)  # the API has no such field here; only we check it
     if auth_code is not None:
         body["auth_code"] = _validate.text(auth_code, "auth code")
-    return Change("POST", "domains/trade", body)
+    check = _premium_check(str(domain.name), "trade", settings.accept_premium_fee)
+    return Change("POST", "domains/trade", body, check=check)
 
 
 def approve_transfer(domain: Domain) -> Change:
