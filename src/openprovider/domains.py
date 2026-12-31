@@ -6,16 +6,18 @@ from dataclasses import dataclass, field
 from itertools import batched
 from typing import Final
 
-from . import api
+from . import _validate, api
 from ._json import JsonObject, get_int, get_object, get_objects, get_str
 from .client import MAX_PARALLEL_REQUESTS, Change, Client
-from .errors import NotFoundError, UnexpectedResponseError
+from .errors import InvalidInputError, NotFoundError, UnexpectedResponseError
 from .money import Price, parse_price
 
 # The API checks a batch one by one, so small parallel batches are fastest. 15 per
 # request works, 20 gives code 701.
 CHECK_BATCH_SIZE: Final = 3
 STATUS_FREE: Final = "free"
+AUTORENEW: Final = ("on", "off", "default")
+PRICED_OPERATIONS: Final = ("create", "renew", "transfer", "trade", "restore")
 
 
 @dataclass(frozen=True)
@@ -31,10 +33,11 @@ class DomainName:
 
 
 def parse_domain(text: str) -> DomainName:
-    """Split at the first dot: "example.co.uk" is "example" + "co.uk"."""
-    name, _, extension = text.strip().rstrip(".").lower().partition(".")
-    if not name or not extension:
-        raise ValueError(f"not a domain name: {text}")
+    """Split at the first dot: "example.co.uk" is "example" + "co.uk".
+
+    Names with other letters than a-z get their xn-- form, as in the API's answers.
+    """
+    name, _, extension = _validate.domain_name(text).partition(".")
     return DomainName(name, extension)
 
 
@@ -100,7 +103,7 @@ def get_domain(client: Client, domain: str, *, deleted: bool = False) -> Domain:
         params["is_deleted"] = True
     for raw in client.list_all("domains", params):
         found = _parse(raw)
-        if found.name == want:
+        if parse_domain(str(found.name)) == want:
             return found
     raise NotFoundError(f"domain not found in this account: {domain}")
 
@@ -144,12 +147,13 @@ def get_price(client: Client, domain: str, operation: str, years: int = 1) -> tu
     operation is "create", "renew", "transfer", "trade" or "restore".
     """
     name = parse_domain(domain)
+    _validate.one_of(operation, PRICED_OPERATIONS, "operation")
     data = api.domains.get_price(
         client,
         domain_name=name.name,
         domain_extension=name.extension,
         operation=operation,
-        period=years,
+        period=_validate.years(years),
     )
     price = parse_price(get_object(data, "price"))
     if price is None:
@@ -175,10 +179,12 @@ def _parse_availability(raw: JsonObject) -> Availability:
 
 
 def _nameservers(names: Sequence[str]) -> list[JsonObject]:
-    return [{"name": n, "seq_nr": i} for i, n in enumerate(names)]
+    return [{"name": n, "seq_nr": i} for i, n in enumerate(_validate.nameservers(names))]
 
 
 def update_domain(domain: Domain, fields: JsonObject) -> Change:
+    if not fields:
+        raise InvalidInputError("nothing to change")
     return Change("PUT", f"domains/{domain.id}", fields)
 
 
@@ -188,7 +194,7 @@ def set_nameservers(domain: Domain, nameservers: Sequence[str]) -> Change:
 
 def set_autorenew(domain: Domain, value: str) -> Change:
     """value is "on", "off" or "default"."""
-    return update_domain(domain, {"autorenew": value})
+    return update_domain(domain, {"autorenew": _validate.one_of(value, AUTORENEW, "autorenew")})
 
 
 def set_lock(domain: Domain, locked: bool) -> Change:
@@ -198,12 +204,12 @@ def set_lock(domain: Domain, locked: bool) -> Change:
 def set_private_whois(domain: Domain, enabled: bool) -> Change:
     """Hide the contacts from WHOIS, or show them."""
     if enabled and not domain.is_private_whois_allowed:
-        raise ValueError(f"{domain.name}: .{domain.name.extension} has no private WHOIS")
+        raise InvalidInputError(f"{domain.name}: .{domain.name.extension} has no private WHOIS")
     return update_domain(domain, {"is_private_whois_enabled": enabled})
 
 
 def renew_domain(domain: Domain, years: int = 1) -> Change:
-    return Change("POST", f"domains/{domain.id}/renew", {"period": years})
+    return Change("POST", f"domains/{domain.id}/renew", {"period": _validate.years(years)})
 
 
 def delete_domain(domain: Domain, *, skip_quarantine: bool = False, force: bool = False) -> Change:
@@ -250,6 +256,16 @@ class Settings:
     private_whois: bool = False
     """Hide the contacts from WHOIS; not every extension allows it."""
 
+    def __post_init__(self) -> None:
+        for handle in (self.owner, self.admin, self.tech, self.billing):
+            if handle is not None:
+                _validate.handle(handle)
+        _validate.one_of(self.autorenew, AUTORENEW, "autorenew")
+        if self.nameservers and self.ns_group:
+            raise InvalidInputError("give nameservers or a nameserver group, not both")
+        if self.nameservers:
+            _validate.nameservers(self.nameservers)
+
     @property
     def handles(self) -> list[str]:
         """Every contact, once."""
@@ -277,7 +293,9 @@ class Settings:
 
 def create_domain(domain: str, settings: Settings, years: int = 1) -> Change:
     name = parse_domain(domain).as_json()
-    return Change("POST", "domains", {"domain": name, "period": years, **settings.as_json()})
+    return Change(
+        "POST", "domains", {"domain": name, "period": _validate.years(years), **settings.as_json()}
+    )
 
 
 def transfer_domain(domain: str, settings: Settings, auth_code: str) -> Change:
@@ -285,6 +303,7 @@ def transfer_domain(domain: str, settings: Settings, auth_code: str) -> Change:
 
     Without nameservers in the settings the domain keeps the ones it has.
     """
+    _validate.text(auth_code, "auth code")
     body = {"domain": parse_domain(domain).as_json(), "auth_code": auth_code, **settings.as_json()}
     if not settings.nameservers and not settings.ns_group:
         body["import_nameservers_from_registry"] = True
@@ -294,8 +313,8 @@ def transfer_domain(domain: str, settings: Settings, auth_code: str) -> Change:
 def trade_domain(domain: str, settings: Settings, auth_code: str | None = None) -> Change:
     """Change the owner of a domain, for extensions where the registry must do that."""
     body = {"domain": parse_domain(domain).as_json(), **settings.as_json()}
-    if auth_code:
-        body["auth_code"] = auth_code
+    if auth_code is not None:
+        body["auth_code"] = _validate.text(auth_code, "auth code")
     return Change("POST", "domains/trade", body)
 
 

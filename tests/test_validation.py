@@ -1,0 +1,171 @@
+"""Wrong input is refused before anything is sent."""
+
+from collections.abc import Callable
+
+import pytest
+from conftest import FakeApi
+
+from openprovider import (
+    Change,
+    Client,
+    InvalidInputError,
+    additional_data,
+    api,
+    customers,
+    dns,
+    domains,
+    operations,
+)
+from openprovider.customers import Customer, Details
+from openprovider.domains import Domain, DomainName, Settings
+
+OWNER = Settings(owner="XX1")
+DOMAIN = Domain(
+    id=1,
+    name=DomainName("example", "com"),
+    status="ACT",
+    expires="",
+    autorenew="on",
+    nameservers=(),
+    ns_group="",
+    is_private_whois_enabled=False,
+    is_private_whois_allowed=True,
+    raw={},
+)
+DETAILS = Details(
+    email="ann@example.com",
+    phone="+31 20 1234567",
+    street="Dam",
+    number="1",
+    zipcode="1012JS",
+    city="Amsterdam",
+    country="nl",
+)
+
+WRONG: dict[str, Callable[[], object]] = {
+    "years 0": lambda: domains.create_domain("example.com", OWNER, 0),
+    "years 11": lambda: domains.renew_domain(DOMAIN, 11),
+    "no owner": lambda: Settings(owner=""),
+    "tech is a path": lambda: Settings(owner="XX1", tech="../XX2"),
+    "autorenew": lambda: domains.set_autorenew(DOMAIN, "yes"),
+    "autorenew setting": lambda: Settings(owner="XX1", autorenew="yes"),
+    "nameservers and group": lambda: Settings(owner="XX1", nameservers=["a.nl"], ns_group="b"),
+    "no nameservers": lambda: domains.set_nameservers(DOMAIN, []),
+    "nameserver twice": lambda: domains.set_nameservers(DOMAIN, ["ns1.a.nl", "NS1.a.nl."]),
+    "nameserver is an address": lambda: domains.set_nameservers(DOMAIN, ["192.0.2.1"]),
+    "nameserver is a url": lambda: dns.create_group("mine", ["http://ns1.example.net"]),
+    "no group name": lambda: dns.delete_group(""),
+    "no domain fields": lambda: domains.update_domain(DOMAIN, {}),
+    "no auth code": lambda: domains.transfer_domain("example.com", OWNER, " "),
+    "no trade code": lambda: domains.trade_domain("example.com", OWNER, ""),
+    "zone is a path": lambda: dns.delete_zone("../../domains/1"),
+    "no records": lambda: dns.add_records("example.com", []),
+    "A": lambda: dns.make_record("example.com", "A", "www", "2001:db8::1"),
+    "AAAA": lambda: dns.make_record("example.com", "AAAA", "www", "192.0.2.1"),
+    "CNAME": lambda: dns.make_record("example.com", "CNAME", "www", "https://example.net"),
+    "TXT": lambda: dns.make_record("example.com", "TXT", "www", ""),
+    "record type": lambda: dns.make_record("example.com", "A B", "www", "x"),
+    "record name": lambda: dns.make_record("example.com", "A", "w w", "192.0.2.1"),
+    "ttl": lambda: dns.make_record("example.com", "A", "www", "192.0.2.1", ttl=0),
+    "priority": lambda: dns.make_record("example.com", "MX", "@", "mx.example.net", priority=-1),
+    "no priority": lambda: dns.make_record("example.com", "MX", "@", "mx.example.net"),
+    "email": lambda: Details(email="ann@localhost"),
+    "email to verify": lambda: customers.restart_email_verification("ann"),
+    "country": lambda: Details(country="Nederland"),
+    "phone": lambda: Details(phone="0201234567"),
+    "no name": lambda: customers.create_customer("", "Lee", DETAILS),
+    "no address": lambda: customers.create_customer("Ann", "Lee", Details(email="a@example.com")),
+    "nothing to update": lambda: customers.update_customer(
+        Customer("XX1", "", "", "", {}), Details()
+    ),
+}
+
+
+@pytest.mark.parametrize("make", WRONG.values(), ids=WRONG.keys())
+def test_wrong_input(make: Callable[[], object]) -> None:
+    with pytest.raises(InvalidInputError):
+        make()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "", "example", "my shop.nl", "https://example.nl/x", "-a.nl", "a-.nl", "a..nl", "a_b.nl",
+        "../domains/1", "192.0.2.1", f"{'a' * 64}.nl", "straße.de",
+    ],
+)  # fmt: skip
+def test_not_a_domain(text: str) -> None:
+    with pytest.raises(InvalidInputError):
+        domains.parse_domain(text)
+
+
+def test_other_letters_get_the_form_the_api_answers_with() -> None:
+    assert str(domains.parse_domain("München.de")) == "xn--mnchen-3ya.de"
+    assert domains.parse_domain("xn--mnchen-3ya.de") == domains.parse_domain("münchen.de")
+
+
+@pytest.mark.parametrize(
+    ("record_type", "name", "value", "priority"),
+    [
+        ("A", "*", "192.0.2.1", None),
+        ("AAAA", "*.dev", "2001:db8::1", None),
+        ("CNAME", "s1._domainkey", "s1._domainkey.example.net", None),
+        ("MX", "@", ".", 0),
+        ("SRV", "_sip._tcp", "5 5060 sip.example.net", 10),
+        ("CAA", "@", '0 issue "letsencrypt.org"', None),
+    ],
+)
+def test_unusual_but_right_records(
+    record_type: str, name: str, value: str, priority: int | None
+) -> None:
+    record = dns.make_record("example.com", record_type, name, value, priority=priority)
+    assert record["value"] == value
+
+
+def test_new_contact() -> None:
+    body = customers.create_customer("Ann", "Lee", DETAILS).body
+    assert body is not None
+    assert isinstance(body["address"], dict)
+    assert body["address"]["country"] == "NL"
+
+
+@pytest.mark.parametrize("path", ["customers/../domains/1", "dns/zones/%2e%2e/x", "./domains"])
+def test_path_to_another_object(api: FakeApi, client: Client, path: str) -> None:
+    with pytest.raises(InvalidInputError, match="not an API path"):
+        client.apply(Change("DELETE", path))
+    assert api.writes == []
+
+
+def test_misspelled_extra_data() -> None:
+    assert additional_data.problems([], {"legal_tpye": "CCT"}) == [
+        "legal_tpye is not a field of the API"
+    ]
+    assert additional_data.problems([], {"legal_type": "CCT"}) == []
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ({"id": 1, "period": "two"}, "period: expected <whole number>"),
+        ({"id": True}, "id: expected <whole number>"),
+    ],
+)
+def test_wrong_type_for_an_operation(
+    client: Client, values: dict[str, object], message: str
+) -> None:
+    with pytest.raises(InvalidInputError, match=message):
+        operations.call(client, api.domains.renew_domain, values)
+
+
+@pytest.mark.parametrize(
+    ("servers", "message"),
+    [
+        ("ns1.example.net", "name_servers: expected a list"),
+        (["ns1.example.net"], r"name_servers\[0\]: expected an object"),
+        ([{"nmae": "x"}], r"no field name_servers\[0\]\.nmae"),
+        ([{"name": 1}], r"name_servers\[0\]\.name: expected <text>"),
+    ],
+)
+def test_wrong_type_deep_inside(client: Client, servers: object, message: str) -> None:
+    with pytest.raises(InvalidInputError, match=message):
+        operations.call(client, api.dns.create_group, {"name_servers": servers, "ns_group": "a"})

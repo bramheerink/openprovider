@@ -187,6 +187,12 @@ client.apply(api.customers.update_customer("XX123456-NL", vat="NL123456789B01"))
 
 Every error derives from `openprovider.OpenproviderError`. The package is typed.
 
+The library checks input before it sends anything, and raises `InvalidInputError` (also
+a `ValueError`) for what cannot be right: names, handles, nameservers, periods, email
+addresses, and DNS values that do not fit their type. Rules that differ per registry are
+left to Openprovider. The functions in `openprovider.api` send what you give them; their
+types are for your type checker.
+
 ## Development
 
 ```sh

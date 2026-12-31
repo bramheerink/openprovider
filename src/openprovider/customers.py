@@ -6,10 +6,15 @@ the Openprovider account; for those see api.contacts.
 
 import re
 from dataclasses import dataclass, field
+from typing import Final
 
-from . import api
+from . import _validate, api
 from ._json import JsonObject, get_object, get_str, given
 from .client import Change, Client
+from .errors import InvalidInputError
+
+REQUIRED: Final = ("email", "phone", "street", "number", "zipcode", "city", "country")
+"""Details that a new contact must have."""
 
 
 @dataclass(frozen=True)
@@ -43,6 +48,14 @@ class Details:
     """Number in the company register."""
     comments: str | None = None
 
+    def __post_init__(self) -> None:
+        if self.email is not None:
+            _validate.email(self.email)
+        if self.phone is not None:
+            parse_phone(self.phone)
+        if self.country is not None:
+            _validate.country(self.country)
+
 
 def _parse(raw: JsonObject) -> Customer:
     name = get_object(raw, "name")
@@ -61,13 +74,20 @@ def list_customers(client: Client) -> list[Customer]:
 
 
 def get_customer(client: Client, handle: str) -> Customer:
-    return _parse(api.customers.get_customer(client, handle, with_additional_data=True))
+    return _parse(
+        api.customers.get_customer(client, _validate.handle(handle), with_additional_data=True)
+    )
 
 
 def create_customer(
     first_name: str, last_name: str, details: Details, company: str | None = None
 ) -> Change:
     """Add a contact. Applying the change returns its handle."""
+    _validate.text(first_name, "first name")
+    _validate.text(last_name, "last name")
+    missing = [name for name in REQUIRED if not getattr(details, name)]
+    if missing:
+        raise InvalidInputError(f"missing: {', '.join(missing)}")
     names = {"name": {"first_name": first_name, "last_name": last_name}, "company_name": company}
     return Change("POST", "customers", given({**names, **_body(details, {})}))
 
@@ -77,7 +97,10 @@ def update_customer(contact: Customer, details: Details) -> Change:
 
     The API cannot change the name or company: create a new contact for that.
     """
-    return Change("PUT", f"customers/{contact.handle}", given(_body(details, contact.raw)))
+    body = given(_body(details, contact.raw))
+    if not body:
+        raise InvalidInputError("nothing to change")
+    return Change("PUT", f"customers/{_validate.handle(contact.handle)}", body)
 
 
 def delete_customer(contact: Customer) -> Change:
@@ -92,7 +115,7 @@ def list_domain_email_verifications(client: Client) -> list[JsonObject]:
 
 def restart_email_verification(email: str) -> Change:
     """Send the verification email again."""
-    return api.customers.restart_email_verification(email=email)
+    return api.customers.restart_email_verification(email=_validate.email(email))
 
 
 def _body(details: Details, current: JsonObject) -> JsonObject:
@@ -104,7 +127,7 @@ def _body(details: Details, current: JsonObject) -> JsonObject:
             "zipcode": details.zipcode,
             "city": details.city,
             "state": details.state,
-            "country": details.country and details.country.upper(),
+            "country": None if details.country is None else _validate.country(details.country),
         }
     )
     additional_data = given({"company_registration_number": details.registration_number})
@@ -127,7 +150,7 @@ def parse_phone(text: str) -> JsonObject:
     """Split "+31 20 1234567" into the parts the API wants."""
     match = re.fullmatch(r"(\+\d{1,3})[ .-]0?(\d+)[ .-](\d[\d ]*)", text.strip())
     if not match:
-        raise ValueError(f'write the phone number as "+31 20 1234567", not {text!r}')
+        raise InvalidInputError(f'write the phone number as "+31 20 1234567", not {text!r}')
     country, area, subscriber = match.groups()
     return {
         "country_code": country,

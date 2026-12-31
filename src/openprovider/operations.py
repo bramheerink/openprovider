@@ -9,6 +9,7 @@ from typing import Final, get_args, get_origin, get_type_hints, is_typeddict
 
 from . import api
 from .client import Client
+from .errors import InvalidInputError
 
 type Operation = Callable[..., object]
 
@@ -75,7 +76,7 @@ def _placeholder(kind: object) -> object:
 def split_value(text: str) -> tuple[str, str]:
     name, separator, value = text.partition("=")
     if not separator:
-        raise ValueError(f"expected name=value, got {text!r}")
+        raise InvalidInputError(f"expected name=value, got {text!r}")
     return name, value
 
 
@@ -90,7 +91,7 @@ def parse_value(function: Operation, name: str, text: str) -> object:
     try:
         return json.loads(text)
     except ValueError as e:
-        raise ValueError(f"{name}: expected {kind} as JSON, got {text!r}") from e
+        raise InvalidInputError(f"{name}: expected {kind} as JSON, got {text!r}") from e
 
 
 def call(client: Client, function: Operation, values: Mapping[str, object]) -> object:
@@ -101,13 +102,41 @@ def call(client: Client, function: Operation, values: Mapping[str, object]) -> o
         name for name, p in fields(function).items() if p.default is p.empty and name not in values
     ]
     if missing:
-        raise ValueError(f"missing: {', '.join(missing)}")
+        raise InvalidInputError(f"missing: {', '.join(missing)}")
     unfilled = [name for name, value in values.items() if _has_placeholder(value)]
     if unfilled:
-        raise ValueError(f"fill in or remove the placeholders in: {', '.join(unfilled)}")
+        raise InvalidInputError(f"fill in or remove the placeholders in: {', '.join(unfilled)}")
+    hints = get_type_hints(function)
+    for name, value in values.items():
+        _check_type(hints[name], value, name)
     if "client" in inspect.signature(function).parameters:
         return function(client, **values)
     return function(**values)
+
+
+def _check_type(kind: object, value: object, where: str) -> None:
+    """Refuse a value that is not of this type, also deep inside a nested one."""
+    if get_origin(kind) is UnionType:
+        if value is not None:
+            _check_type(get_args(kind)[0], value, where)
+    elif get_origin(kind) is Sequence:
+        if not isinstance(value, (list, tuple)):
+            raise InvalidInputError(f"{where}: expected a list, got {value!r}")
+        for i, item in enumerate(value):
+            _check_type(get_args(kind)[0], item, f"{where}[{i}]")
+    elif is_typeddict(kind):
+        if not isinstance(value, Mapping):
+            raise InvalidInputError(f"{where}: expected an object, got {value!r}")
+        hints = get_type_hints(kind)
+        for name, item in value.items():
+            if name not in hints:
+                raise InvalidInputError(f"no field {where}.{name}; there are: {', '.join(hints)}")
+            _check_type(hints[name], item, f"{where}.{name}")
+    else:
+        expected = (int, float) if kind is float else kind
+        fits = isinstance(expected, (type, tuple)) and isinstance(value, expected)
+        if not fits or (isinstance(value, bool) and kind is not bool):
+            raise InvalidInputError(f"{where}: expected {PLACEHOLDERS[kind]}, got {value!r}")
 
 
 def _has_placeholder(value: object) -> bool:
@@ -122,7 +151,9 @@ def _field(function: Operation, name: str) -> inspect.Parameter:
     try:
         return fields(function)[name]
     except KeyError:
-        raise ValueError(f"no field {name!r}; there are: {', '.join(fields(function))}") from None
+        raise InvalidInputError(
+            f"no field {name!r}; there are: {', '.join(fields(function))}"
+        ) from None
 
 
 def _type_name(parameter: inspect.Parameter) -> str:

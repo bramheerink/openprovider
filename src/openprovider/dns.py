@@ -1,22 +1,27 @@
 """DNS zones and records."""
 
 from collections.abc import Sequence
+from ipaddress import IPv4Address, IPv6Address
 from typing import Final
 
-from . import api
+from . import _validate, api
 from ._json import JsonObject, get_str
 from .api.dns import NsGroupNameServersSet
 from .client import Change, Client
 from .domains import parse_domain
-from .errors import NotFoundError
+from .errors import InvalidInputError, NotFoundError
 
 DEFAULT_TTL: Final = 3600
 APEX: Final = "@"
 TYPES_WITH_PRIORITY: Final = ("MX", "SRV")
+TYPES_WITH_HOST: Final = ("CNAME", "MX", "NS")
+NULL_MX: Final = "."
+"""MX value of a domain that accepts no email."""
 
 
 def zone_name(zone: str) -> str:
-    return zone.lower().rstrip(".")
+    """The name as the API has it; refuses what cannot be a zone."""
+    return _validate.domain_name(zone, "zone name")
 
 
 def relative_name(name: str, zone: str) -> str:
@@ -59,15 +64,32 @@ def make_record(
     ttl: int = DEFAULT_TTL,
     priority: int | None = None,
 ) -> JsonObject:
+    """A record to add. The value must fit the type, for the types that are checked here."""
+    record_type = record_type.upper()
+    if not record_type.isalnum():
+        raise InvalidInputError(f"not a record type: {record_type!r}")
+    relative = relative_name(name, zone_name(zone))
     record: JsonObject = {
-        "type": record_type.upper(),
-        "name": relative_name(name, zone_name(zone)),
-        "value": value,
-        "ttl": ttl,
+        "type": record_type,
+        "name": _validate.record_name(relative) if relative else "",
+        "value": _record_value(record_type, value),
+        "ttl": _validate.whole_number(ttl, "ttl", 1, _validate.MAX_TTL),
     }
     if priority is not None:
-        record["prio"] = priority
+        record["prio"] = _validate.whole_number(priority, "priority", 0, _validate.MAX_PRIORITY)
+    elif record_type == "MX":
+        raise InvalidInputError("an MX record needs a priority, such as 10")
     return record
+
+
+def _record_value(record_type: str, value: str) -> str:
+    if record_type == "A":
+        return _validate.ip_address(value, IPv4Address, "IPv4")
+    if record_type == "AAAA":
+        return _validate.ip_address(value, IPv6Address, "IPv6")
+    if record_type in TYPES_WITH_HOST and (record_type, value) != ("MX", NULL_MX):
+        return _validate.record_name(value, "host name")
+    return _validate.text(value, "record value")
 
 
 def removal(record: JsonObject, zone: str) -> JsonObject:
@@ -88,6 +110,8 @@ def _update(zone: str, records: JsonObject) -> Change:
 
 
 def add_records(zone: str, records: Sequence[JsonObject]) -> Change:
+    if not records:
+        raise InvalidInputError("no records to add")
     return _update(zone, {"add": list(records)})
 
 
@@ -122,17 +146,19 @@ def list_groups(client: Client) -> list[JsonObject]:
 
 
 def create_group(name: str, nameservers: Sequence[str]) -> Change:
+    _validate.text(name, "group name")
     return api.dns.create_group(ns_group=name, name_servers=_name_servers(nameservers))
 
 
 def update_group(name: str, nameservers: Sequence[str]) -> Change:
     """Replace the nameservers of a group, for every domain that uses it."""
+    _validate.text(name, "group name")
     return api.dns.update_group(name, name_servers=_name_servers(nameservers))
 
 
 def delete_group(name: str) -> Change:
-    return api.dns.delete_group(name)
+    return api.dns.delete_group(_validate.text(name, "group name"))
 
 
 def _name_servers(names: Sequence[str]) -> list[NsGroupNameServersSet]:
-    return [{"name": name, "seq_nr": i} for i, name in enumerate(names)]
+    return [{"name": name, "seq_nr": i} for i, name in enumerate(_validate.nameservers(names))]

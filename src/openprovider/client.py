@@ -17,7 +17,13 @@ from typing import Final
 
 from ._json import JsonObject, as_object, get_int, get_object, get_objects, get_str
 from .config import Config, load_config
-from .errors import ApiError, AuthenticationError, TransportError, UnexpectedResponseError
+from .errors import (
+    ApiError,
+    AuthenticationError,
+    InvalidInputError,
+    TransportError,
+    UnexpectedResponseError,
+)
 
 TOKEN_MAX_AGE_SECONDS: Final = 47 * 3600  # tokens live 48 hours
 TIMEOUT_SECONDS: Final = 60
@@ -74,6 +80,9 @@ class Client:
         body: Mapping[str, object] | None = None,
     ) -> object:
         """Call the API and return "data" from the response as is; logs in when needed."""
+        # The server could resolve these to another object than the one meant.
+        if {".", ".."} & set(urllib.parse.unquote(path.partition("?")[0]).split("/")):
+            raise InvalidInputError(f"not an API path: {path!r}")
         token = self._get_token()
         status, response = self._send(method, path, params, body, token)
         if status == HTTPStatus.UNAUTHORIZED or response.get("code") == CODE_NOT_AUTHENTICATED:

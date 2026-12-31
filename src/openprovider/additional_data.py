@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from . import api
 from ._json import JsonObject, get_objects, get_str
+from .api.domains import DomainAdditionalData
 from .client import Client
 
 
@@ -46,7 +47,8 @@ def get_customer_additional_data(client: Client, extension: str) -> list[Specifi
 
 def problems(requirements: Sequence[Specification], data: Mapping[str, str]) -> list[str]:
     """Why data does not meet the requirements; empty when it does."""
-    result = []
+    known = {r.name for r in requirements} | DomainAdditionalData.__annotations__.keys()
+    result = [f"{name} is not a field of the API" for name in data if name not in known]
     for r in requirements:
         value = data.get(r.name)
         if value is None:

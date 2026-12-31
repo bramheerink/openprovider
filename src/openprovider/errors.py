@@ -5,6 +5,10 @@ class OpenproviderError(Exception):
     """Base class for every error this library raises."""
 
 
+class InvalidInputError(OpenproviderError, ValueError):
+    """A value given to the library cannot be right. Nothing was sent."""
+
+
 class ConfigError(OpenproviderError):
     """Credentials are missing."""
 
