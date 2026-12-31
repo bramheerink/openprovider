@@ -79,6 +79,13 @@ op ns example.com ns1.example.net ns2.example.net
 op autorenew example.com on
 op set example.com owner_handle=XX123456-NL is_private_whois_enabled=true
 
+op contacts                              # handles, for --owner and the like
+op contact-add --first-name Ann --last-name Lee --company "Example BV" \
+    --email ann@example.com --phone "+31 20 1234567" \
+    --street Dam --number 1 --zipcode 1012JS --city Amsterdam --country NL
+op contact-set XX123456-NL --email new@example.com   # for every domain that uses it
+op contact-rm XX123456-NL
+
 op dns example.com                       # records (@ is the zone itself)
 op dns-add example.com MX @ mx.example.net --prio 10
 op dns-set example.com A @ 192.0.2.1     # replace all A records at @

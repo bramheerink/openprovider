@@ -2,6 +2,7 @@
 
 import inspect
 import json
+import re
 from collections.abc import Callable, Mapping
 from types import ModuleType
 
@@ -89,8 +90,5 @@ def _field(function: Operation, name: str) -> inspect.Parameter:
 
 
 def _type_name(parameter: inspect.Parameter) -> str:
-    return (
-        inspect.formatannotation(parameter.annotation)
-        .removesuffix(" | None")
-        .replace("collections.abc.", "")
-    )
+    name = inspect.formatannotation(parameter.annotation).removesuffix(" | None")
+    return re.sub(r"collections\.abc\.|openprovider\.api\.\w+\.", "", name)

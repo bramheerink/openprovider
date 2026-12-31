@@ -11,13 +11,13 @@ import os
 import sys
 import urllib.parse
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from decimal import Decimal, InvalidOperation
 from importlib.metadata import PackageNotFoundError, version
 from typing import Final
 
-from . import dns, domains, operations, preflight, requirements, tlds
-from ._json import JsonObject, as_object, get_object, get_objects, get_str
+from . import contacts, dns, domains, operations, preflight, requirements, tlds
+from ._json import JsonObject, as_object, get_objects, get_str
 from .client import Change, Client
 from .errors import OpenproviderError
 from .search import MAX_CHECKS, Criteria, search
@@ -133,20 +133,49 @@ def cmd_api(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_contacts(client: Client, args: argparse.Namespace) -> None:
-    rows = client.list_all("customers")
+    rows = contacts.list_contacts(client)
     if args.json:
-        return show_json(rows)
+        return show_json([c.raw for c in rows])
     for c in rows:
-        name = get_object(c, "name")
-        full_name = f"{get_str(name, 'first_name')} {get_str(name, 'last_name')}"
-        print(
-            f"{get_str(c, 'handle'):15} {get_str(c, 'company_name'):30} "
-            f"{full_name}  {get_str(c, 'email')}"
-        )
+        print(f"{c.handle:15} {c.company:30} {c.name:25} {c.email}")
 
 
 def cmd_contact(client: Client, args: argparse.Namespace) -> None:
-    show_json(client.get(f"customers/{args.handle}"))
+    show_json(contacts.get_contact(client, args.handle).raw)
+
+
+def details(args: argparse.Namespace) -> contacts.Details:
+    return contacts.Details(**{f.name: getattr(args, f.name) for f in fields(contacts.Details)})
+
+
+def cmd_contact_add(client: Client, args: argparse.Namespace) -> None:
+    change = contacts.create(args.first_name, args.last_name, details(args), args.company)
+    run_change(client, args, change)
+
+
+def cmd_contact_set(client: Client, args: argparse.Namespace) -> None:
+    changed = details(args)
+    if changed == contacts.Details():
+        raise ValueError("nothing to change; see op contact-set --help")
+    run_change(client, args, contacts.update(contacts.get_contact(client, args.handle), changed))
+
+
+def cmd_contact_rm(client: Client, args: argparse.Namespace) -> None:
+    contact = contacts.get_contact(client, args.handle)
+    print(f"{contact.handle}: {contact.company or contact.name}", file=sys.stderr)
+    run_change(client, args, contacts.delete(contact))
+
+
+def cmd_verifications(client: Client, args: argparse.Namespace) -> None:
+    rows = contacts.list_email_verifications(client)
+    if args.json:
+        return show_json(rows)
+    for r in rows:
+        print(f"{get_str(r, 'domain'):35} {get_str(r, 'status'):15} {get_str(r, 'email')}")
+
+
+def cmd_verify_email(client: Client, args: argparse.Namespace) -> None:
+    run_change(client, args, contacts.verify_email(args.email))
 
 
 # ---------------------------------------------------------------- domains
@@ -180,16 +209,16 @@ def cmd_ns(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_set(client: Client, args: argparse.Namespace) -> None:
-    fields: JsonObject = {}
+    values: JsonObject = {}
     for item in args.fields:
         key, separator, value = item.partition("=")
         if not separator:
             raise ValueError(f"expected field=value, got {item!r}")
         try:
-            fields[key] = json.loads(value)
+            values[key] = json.loads(value)
         except ValueError:
-            fields[key] = value  # a plain string
-    run_change(client, args, domains.update(domains.get_domain(client, args.domain), fields))
+            values[key] = value  # a plain string
+    run_change(client, args, domains.update(domains.get_domain(client, args.domain), values))
 
 
 def cmd_autorenew(client: Client, args: argparse.Namespace) -> None:
@@ -601,6 +630,19 @@ def build_parser() -> argparse.ArgumentParser:
     command("contacts", cmd_contacts, "list contact handles")
     p = command("contact", cmd_contact, "show a contact handle")
     p.add_argument("handle")
+    p = command("contact-add", cmd_contact_add, "add a contact; prints its new handle")
+    p.add_argument("--first-name", required=True)
+    p.add_argument("--last-name", required=True)
+    p.add_argument("--company")
+    add_contact_details(p, required=True)
+    p = command("contact-set", cmd_contact_set, "change a contact, for every domain that uses it")
+    p.add_argument("handle")
+    add_contact_details(p, required=False)
+    p = command("contact-rm", cmd_contact_rm, "remove a contact")
+    p.add_argument("handle")
+    command("verifications", cmd_verifications, "email verification status of domain owners")
+    p = command("verify-email", cmd_verify_email, "send the verification email again")
+    p.add_argument("email")
     command("reseller", cmd_reseller, "account details and balance")
     command("login", cmd_login, "log in and cache the token")
     p = command("api", cmd_api, "every operation of the API: op api ssl.list_orders status=ACT")
@@ -618,6 +660,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-p", "--param", action="append", default=[], help="query parameter k=v")
     p.add_argument("-d", "--data", help="JSON body")
     return parser
+
+
+def add_contact_details(parser: argparse.ArgumentParser, required: bool) -> None:
+    parser.add_argument("--email", required=required)
+    parser.add_argument("--phone", required=required, help='as in "+31 20 1234567"')
+    parser.add_argument("--street", required=required)
+    parser.add_argument("--number", required=required, help="house number")
+    parser.add_argument("--suffix", help="unit or addition to the house number")
+    parser.add_argument("--zipcode", required=required)
+    parser.add_argument("--city", required=required)
+    parser.add_argument("--state")
+    parser.add_argument("--country", required=required, help="two-letter code")
+    parser.add_argument("--vat", help="VAT number")
+    parser.add_argument("--registration-number", help="number in the company register")
+    parser.add_argument("--comments")
 
 
 def add_max_renew(parser: argparse.ArgumentParser) -> None:

@@ -17,7 +17,16 @@ from typing import NamedTuple
 import pytest
 from conftest import FakeApi, tld
 
-from openprovider import cli, dns, domains, preflight, requirements, search, tlds
+from openprovider import (
+    cli,
+    contacts,
+    dns,
+    domains,
+    preflight,
+    requirements,
+    search,
+    tlds,
+)
 
 ZONE = "/dns/zones/example.com"
 DOMAIN = "/domains/7"
@@ -59,6 +68,7 @@ READS = [
     Read("nsgroups", "my-group"),
     Read("contacts", "Example BV"),
     Read("contact XX1", '"handle": "XX1"'),
+    Read("verifications", "example.com                         verified"),
     Read("reseller", '"balance": 12.5'),
     Read("login", "ok"),
     Read("api customers.get_customer handle=XX1", '"handle": "XX1"'),
@@ -139,6 +149,42 @@ WRITES = [
             "template_name": "mail",
         },
     ),
+    Write(
+        "contact-add --first-name Ann --last-name Lee --email ann@example.com"
+        " --phone +31.20.1234567 --street Dam --number 1 --zipcode 1012JS --city Amsterdam"
+        " --country nl",
+        "POST",
+        "/customers",
+        {
+            "name": {"first_name": "Ann", "last_name": "Lee"},
+            "email": "ann@example.com",
+            "phone": {
+                "country_code": "+31",
+                "area_code": "20",
+                "subscriber_number": "1234567",
+            },
+            "address": {
+                "street": "Dam",
+                "number": "1",
+                "zipcode": "1012JS",
+                "city": "Amsterdam",
+                "country": "NL",
+            },
+        },
+    ),
+    Write(
+        "contact-set XX1 --city Utrecht",
+        "PUT",
+        "/customers/XX1",
+        {"address": {"street": "Dam", "city": "Utrecht"}},
+    ),
+    Write("contact-rm XX1", "DELETE", "/customers/XX1", None),
+    Write(
+        "verify-email ann@example.com",
+        "POST",
+        "/customers/verifications/emails/restart",
+        {"email": "ann@example.com"},
+    ),
     Write('raw PUT domains/7 -d {"comments":"x"}', "PUT", DOMAIN, {"comments": "x"}),
 ]
 
@@ -169,12 +215,16 @@ def account(api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fa
         "name_servers": [{"name": "ns1.example.net", "ip": "192.0.2.53"}],
     }
     customer: dict[str, object] = {"handle": "XX1", "company_name": "Example BV"}
+    customer["address"] = {"street": "Dam", "city": "Amsterdam"}
     api.tlds = [tld("aa", 5, 5)]
     api.taken = {"moved.aa"}
     api.records = [{"type": "A", "name": "www.example.com", "value": "192.0.2.1", "ttl": 900}]
     api.lists = {
         "/domains": [domain],
         "/customers": [customer],
+        "/customers/verifications/emails/domains": [
+            {"domain": "example.com", "status": "verified", "email": "ann@example.com"}
+        ],
         "/dns/zones": [{"name": "example.com", "type": "master"}],
         "/dns/nameservers/groups": [{"ns_group": "my-group"}],
     }
@@ -306,7 +356,7 @@ def test_commands_use_every_public_library_function(account: FakeApi) -> None:
         threading.setprofile_all_threads(None)
     unused = [
         f"{module.__name__}.{name}"
-        for module in (dns, domains, preflight, requirements, search, tlds)
+        for module in (contacts, dns, domains, preflight, requirements, search, tlds)
         for name, function in public_functions(module)
         if function.__code__ not in called
     ]
