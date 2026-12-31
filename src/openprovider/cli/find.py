@@ -4,12 +4,25 @@ import argparse
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict
+from typing import Final
 
 from .. import additional_data, domains, tlds
 from ..client import Client
-from ..search import Criteria, search
+from ..search import Criteria, Progress, search
 from .output import show_json, show_object
 from .stdin import words
+
+CLEAR_LINE: Final = "\r\x1b[K"
+
+
+def show_progress(progress: Progress) -> None:
+    """A counter that stays on one line, with each free name above it."""
+    if progress.offer:
+        o = progress.offer
+        print(f"{CLEAR_LINE}free: {o.name}  {o.renew or 'renewal unknown'}", file=sys.stderr)
+    is_done = progress.checked == progress.total
+    counter = "" if is_done else f"checked {progress.checked} of {progress.total}"
+    print(f"{CLEAR_LINE}{counter}", end="", file=sys.stderr, flush=True)
 
 
 def cmd_search(client: Client, args: argparse.Namespace) -> None:
@@ -27,6 +40,7 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
         args.max_checks,
         refresh=args.refresh,
         timeout=args.timeout,
+        on_progress=show_progress if sys.stderr.isatty() else None,
     )
     if args.json:
         return show_json(
@@ -56,7 +70,7 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
         print("\nConditions:")
     for name, restrictions in restricted.items():
         print(f"  .{name}: {' '.join(restrictions)}")
-    print(f"{len(offers)} free, prices excluding VAT", file=sys.stderr)
+    print(f"{len(offers)} free", file=sys.stderr)
 
 
 def cmd_check(client: Client, args: argparse.Namespace) -> None:

@@ -2,7 +2,7 @@
 
 import logging
 import string
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from itertools import product
@@ -10,7 +10,7 @@ from typing import Final
 
 from . import _validate
 from .client import TIMEOUT_SECONDS, Client
-from .domains import DomainName, check_domain, parse_domain
+from .domains import Availability, DomainName, check_domain, parse_domain
 from .errors import InvalidInputError
 from .money import Price
 from .tlds import Tld, list_tlds
@@ -53,6 +53,16 @@ class Offer:
     is_premium: bool
 
 
+@dataclass(frozen=True)
+class Progress:
+    """How far a search is."""
+
+    checked: int
+    total: int
+    offer: Offer | None = None
+    """The name checked last, if it is free and meets the criteria."""
+
+
 def expand(pattern: str, max_names: int = MAX_CHECKS) -> list[str]:
     """Names matching pattern: ? is a letter, # a digit, * either."""
     example = "".join("0" if c in WILDCARDS else c for c in pattern)
@@ -86,12 +96,14 @@ def search(
     *,
     refresh: bool = False,
     timeout: float = TIMEOUT_SECONDS,
+    on_progress: Callable[[Progress], None] | None = None,
 ) -> list[Offer]:
     """Free domains that meet the criteria, cheapest renewal first.
 
     Extensions are filtered on price before any availability check. Renewal prices can
     be a day old unless refresh is set; availability and first-year prices are live.
     Names the API gave no answer about within timeout seconds are logged as a warning.
+    on_progress is called before the first check and after each one, in the calling thread.
     """
     _validate.timeout(timeout)
     names = list(dict.fromkeys(n for p in patterns for n in expand(p, max_checks)))
@@ -107,21 +119,36 @@ def search(
             f"at most {max_checks} allowed; narrow the search"
         )
     wanted = (parse_domain(f"{n}.{t}") for t in tlds for n in names)
-    checked = check_domain(client, wanted, timeout=timeout)
+    offers: list[Offer] = []
+    checks = 0
+
+    def add(a: Availability) -> None:
+        nonlocal checks
+        checks += 1
+        offer = _offer(a, tlds[a.name.extension], criteria)
+        if offer:
+            offers.append(offer)
+        if on_progress:
+            on_progress(Progress(checks, count, offer))
+
+    if on_progress:
+        on_progress(Progress(0, count))
+    checked = check_domain(client, wanted, timeout=timeout, on_result=add)
     unknown_names = [str(a.name) for a in checked if a.is_unknown]
     if unknown_names:
         log.warning("no answer about %d: %s", len(unknown_names), " ".join(unknown_names))
-    offers = []
-    for a in checked:
-        if not a.is_free or a.price is None or (a.is_premium and not criteria.include_premium):
-            continue
-        tld = tlds[a.name.extension]
-        first_year = a.price.per_year(tld.min_years)
-        if not _within(first_year, criteria.max_first_year):
-            continue
-        renew = None if a.is_premium else tld.yearly_renewal
-        offers.append(Offer(a.name, first_year, renew, tld, a.is_premium))
     return sorted(offers, key=lambda o: (_sort_amount(o.renew), o.first_year.amount, str(o.name)))
+
+
+def _offer(a: Availability, tld: Tld, criteria: Criteria) -> Offer | None:
+    """None when the name is not free or does not meet the criteria."""
+    if not a.is_free or a.price is None or (a.is_premium and not criteria.include_premium):
+        return None
+    first_year = a.price.per_year(tld.min_years)
+    if not _within(first_year, criteria.max_first_year):
+        return None
+    renew = None if a.is_premium else tld.yearly_renewal
+    return Offer(a.name, first_year, renew, tld, a.is_premium)
 
 
 def _within(price: Price | None, limit: Decimal | None) -> bool:

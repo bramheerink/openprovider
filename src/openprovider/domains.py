@@ -1,10 +1,11 @@
 """Domains in the account, and availability of domains that are not."""
 
-from collections.abc import Iterable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from decimal import Decimal
 from ipaddress import IPv4Address, IPv6Address
+from itertools import batched
 from typing import Final
 
 from . import _validate, api, operations
@@ -21,8 +22,9 @@ from .errors import (
 )
 from .money import Price, parse_price
 
-# Some registries take a minute to answer, so every name gets its own request: a slow one
-# then only holds up itself.
+# Some registries take a minute to answer, so a request only has names of one registry: a
+# slow one then only holds up itself.
+NAMES_PER_CHECK: Final = 15
 MAX_PARALLEL_CHECKS: Final = 24
 STATUS_FREE: Final = "free"
 STATUS_REGISTERED: Final = "active"
@@ -138,34 +140,71 @@ def get_auth_code(client: Client, domain: str) -> JsonObject:
 
 
 def check_domain(
-    client: Client, domains: Iterable[DomainName], *, timeout: float = TIMEOUT_SECONDS
+    client: Client,
+    domains: Iterable[DomainName],
+    *,
+    timeout: float = TIMEOUT_SECONDS,
+    on_result: Callable[[Availability], None] | None = None,
 ) -> list[Availability]:
     """Availability and price, in the order given.
 
     A name the API gives no answer about within timeout seconds gets the status "unknown".
-    Only when that goes for every name, this raises the error.
+    Only when that goes for every name, this raises the error. on_result gets each answer as
+    soon as it is there, in the thread that called this function.
     """
     _validate.timeout(timeout)
+    wanted = list(dict.fromkeys(domains))
+    found: dict[DomainName, Availability] = {}
     errors: list[OpenproviderError] = []
 
-    def check(name: DomainName) -> Availability:
-        body = {"domains": [name.as_json()], "with_price": True}
-        try:
-            data = client.request("POST", "domains/check", body=body, timeout=timeout)
-            return _parse_availability(name, get_objects(data, "results"))
-        except AuthenticationError:
-            raise
-        except (ApiError, TransportError, UnexpectedResponseError) as e:
-            errors.append(e)
-            return Availability(name, STATUS_UNKNOWN, str(e), None, is_premium=False)
+    def ask(names: Sequence[DomainName]) -> list[Availability]:
+        body = {"domains": [n.as_json() for n in names], "with_price": True}
+        data = client.request("POST", "domains/check", body=body, timeout=timeout)
+        return _parse_availabilities(names, get_objects(data, "results"))
 
-    wanted = list(dict.fromkeys(domains))
+    def check(groups: Iterable[Sequence[DomainName]]) -> list[DomainName]:
+        """Returns the names of groups without an answer."""
+        failed: list[DomainName] = []
+        pool = ThreadPoolExecutor(MAX_PARALLEL_CHECKS)
+        try:
+            futures = {pool.submit(ask, names): names for names in groups}
+            for future in as_completed(futures):
+                names = futures[future]
+                try:
+                    answers = future.result()
+                except AuthenticationError:
+                    raise
+                except (ApiError, TransportError, UnexpectedResponseError) as e:
+                    if len(names) > 1:
+                        failed += names
+                        continue
+                    errors.append(e)
+                    answers = [
+                        Availability(names[0], STATUS_UNKNOWN, str(e), None, is_premium=False)
+                    ]
+                for answer in answers:
+                    found[answer.name] = answer
+                    if on_result:
+                        on_result(answer)
+        finally:
+            # After Ctrl-C or an error, do not start the checks that are still waiting.
+            pool.shutdown(cancel_futures=True)
+        return failed
+
     client.ensure_login(timeout)
-    with ThreadPoolExecutor(MAX_PARALLEL_CHECKS) as pool:
-        found = list(pool.map(check, wanted))
+    # One bad name can spoil the answer for its group, so those are asked again one by one.
+    check([name] for name in check(_groups(wanted)))
     if errors and len(errors) == len(wanted):
         raise errors[0]
-    return found
+    return [found[name] for name in wanted]
+
+
+def _groups(names: Iterable[DomainName]) -> list[Sequence[DomainName]]:
+    """Names to ask about in one request, all of the same registry."""
+    by_extension: dict[str, list[DomainName]] = {}
+    for name in names:
+        by_extension.setdefault(name.extension, []).append(name)
+    return [g for same in by_extension.values() for g in batched(same, NAMES_PER_CHECK)]
 
 
 @dataclass(frozen=True)
@@ -202,6 +241,17 @@ def get_quote(client: Client, domain: str) -> Quote:
     register_price, register_premium = get_price(client, domain, "create")
     renew_price, renew_premium = get_price(client, domain, "renew")
     return Quote(register_price, renew_price, register_premium or renew_premium)
+
+
+def _parse_availabilities(
+    names: Sequence[DomainName], results: Sequence[JsonObject]
+) -> list[Availability]:
+    if len(names) == 1:
+        return [_parse_availability(names[0], results)]
+    return [
+        _parse_availability(n, [r for r in results if get_str(r, "domain").lower() == str(n)])
+        for n in names
+    ]
 
 
 def _parse_availability(name: DomainName, results: Sequence[JsonObject]) -> Availability:

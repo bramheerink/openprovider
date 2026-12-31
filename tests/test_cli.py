@@ -37,6 +37,21 @@ def test_search_output(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None
     assert [r["domain"] for r in json.loads(capsys.readouterr().out)] == ["s2s.bb", "s2s.aa"]
 
 
+def test_search_shows_progress_on_a_terminal(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.tlds = [tld("aa", 5, 8)]
+    api.taken = {"s1s.aa"}
+    cli.main(["search", "s1s", "s2s"])
+    assert capsys.readouterr().err == "1 free\n"
+    monkeypatch.setattr("sys.stderr.isatty", lambda: True)
+    cli.main(["search", "s1s", "s2s"])
+    shown = capsys.readouterr()
+    assert "checked 0 of 2" in shown.err
+    assert "free: s2s.aa  8.00 EUR\n" in shown.err
+    assert "free:" not in shown.out
+
+
 def test_remove_record_without_ttl(api: FakeApi) -> None:
     cli.main(["-y", "dns-rm", "example.com", "TXT", "@", "hello"])
     records = {"remove": [{"type": "TXT", "value": '"hello"', "name": ""}]}
