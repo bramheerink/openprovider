@@ -2,8 +2,9 @@
 
 import inspect
 import json
+import math
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from types import ModuleType, UnionType
 from typing import Final, get_args, get_origin, get_type_hints, is_typeddict
 
@@ -80,6 +81,16 @@ def split_value(text: str) -> tuple[str, str]:
     return name, value
 
 
+def split_values(items: Iterable[str]) -> dict[str, str]:
+    """name=value texts as a dict; the same name twice is a mistake."""
+    result: dict[str, str] = {}
+    for name, value in map(split_value, items):
+        if name in result:
+            raise InvalidInputError(f"{name} is given twice")
+        result[name] = value
+    return result
+
+
 def parse_value(function: Operation, name: str, text: str) -> object:
     """Text from the command line as the type the field has. Nested values are JSON."""
     parameter = _field(function, name)
@@ -94,21 +105,26 @@ def parse_value(function: Operation, name: str, text: str) -> object:
         raise InvalidInputError(f"{name}: expected {kind} as JSON, got {text!r}") from e
 
 
-def call(client: Client, function: Operation, values: Mapping[str, object]) -> object:
-    """Data for an operation that reads, a Change for one that modifies something."""
+def check_values(function: Operation, values: Mapping[str, object]) -> None:
+    """Refuse fields the operation does not have, and values of another type."""
     for name in values:
         _field(function, name)
-    missing = [
-        name for name, p in fields(function).items() if p.default is p.empty and name not in values
-    ]
-    if missing:
-        raise InvalidInputError(f"missing: {', '.join(missing)}")
     unfilled = [name for name, value in values.items() if _has_placeholder(value)]
     if unfilled:
         raise InvalidInputError(f"fill in or remove the placeholders in: {', '.join(unfilled)}")
     hints = get_type_hints(function)
     for name, value in values.items():
         _check_type(hints[name], value, name)
+
+
+def call(client: Client, function: Operation, values: Mapping[str, object]) -> object:
+    """Data for an operation that reads, a Change for one that modifies something."""
+    check_values(function, values)
+    missing = [
+        name for name, p in fields(function).items() if p.default is p.empty and name not in values
+    ]
+    if missing:
+        raise InvalidInputError(f"missing: {', '.join(missing)}")
     if "client" in inspect.signature(function).parameters:
         return function(client, **values)
     return function(**values)
@@ -135,8 +151,12 @@ def _check_type(kind: object, value: object, where: str) -> None:
     else:
         expected = (int, float) if kind is float else kind
         fits = isinstance(expected, (type, tuple)) and isinstance(value, expected)
-        if not fits or (isinstance(value, bool) and kind is not bool):
+        if not fits or (isinstance(value, bool) and kind is not bool) or not _is_finite(value):
             raise InvalidInputError(f"{where}: expected {PLACEHOLDERS[kind]}, got {value!r}")
+
+
+def _is_finite(value: object) -> bool:
+    return not isinstance(value, float) or math.isfinite(value)
 
 
 def _has_placeholder(value: object) -> bool:

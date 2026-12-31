@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from itertools import batched
 from typing import Final
 
-from . import _validate, api
+from . import _validate, api, operations
 from ._json import JsonObject, get_int, get_object, get_objects, get_str
 from .client import MAX_PARALLEL_REQUESTS, Change, Client
 from .errors import InvalidInputError, NotFoundError, UnexpectedResponseError
@@ -183,8 +183,21 @@ def _nameservers(names: Sequence[str]) -> list[JsonObject]:
 
 
 def update_domain(domain: Domain, fields: JsonObject) -> Change:
+    """Change any fields of api.domains.update_domain."""
     if not fields:
         raise InvalidInputError("nothing to change")
+    operations.check_values(api.domains.update_domain, {"id": domain.id, **fields})
+    for name, value in fields.items():
+        if name.endswith("_handle"):
+            _validate.handle(str(value))
+    if "autorenew" in fields:
+        _validate.one_of(str(fields["autorenew"]), AUTORENEW, "autorenew")
+    if "ns_group" in fields:
+        _validate.text(str(fields["ns_group"]), "nameserver group")
+    if "name_servers" in fields:
+        _validate.nameservers([get_str(n, "name") for n in get_objects(fields, "name_servers")])
+    if fields.get("is_private_whois_enabled") and not domain.is_private_whois_allowed:
+        raise InvalidInputError(f"{domain.name}: .{domain.name.extension} has no private WHOIS")
     return Change("PUT", f"domains/{domain.id}", fields)
 
 
@@ -203,8 +216,6 @@ def set_lock(domain: Domain, locked: bool) -> Change:
 
 def set_private_whois(domain: Domain, enabled: bool) -> Change:
     """Hide the contacts from WHOIS, or show them."""
-    if enabled and not domain.is_private_whois_allowed:
-        raise InvalidInputError(f"{domain.name}: .{domain.name.extension} has no private WHOIS")
     return update_domain(domain, {"is_private_whois_enabled": enabled})
 
 
@@ -230,6 +241,8 @@ def restore_domain(domain: Domain) -> Change:
 
 def try_again_last_operation(domain: Domain, auth_code: str | None = None) -> Change:
     """Try the last operation again, after it failed at the registry."""
+    if auth_code is not None:
+        _validate.text(auth_code, "auth code")
     return api.domains.try_again_last_operation(domain.id, auth_code=auth_code)
 
 
@@ -257,10 +270,13 @@ class Settings:
     """Hide the contacts from WHOIS; not every extension allows it."""
 
     def __post_init__(self) -> None:
-        for handle in (self.owner, self.admin, self.tech, self.billing):
+        _validate.handle(self.owner)
+        for handle in (self.admin, self.tech, self.billing):
             if handle is not None:
                 _validate.handle(handle)
         _validate.one_of(self.autorenew, AUTORENEW, "autorenew")
+        if self.ns_group is not None:
+            _validate.text(self.ns_group, "nameserver group")
         if self.nameservers and self.ns_group:
             raise InvalidInputError("give nameservers or a nameserver group, not both")
         if self.nameservers:

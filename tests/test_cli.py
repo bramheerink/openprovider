@@ -92,3 +92,56 @@ def test_check_output(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
     api.tlds = [tld("aa", 5, 5)]
     cli.main(["check", "s2s.aa"])
     assert capsys.readouterr().out.split() == ["s2s.aa", "free", "5.00", "EUR"]
+
+
+def test_options_given_more_than_once_add_up(api: FakeApi) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    api.objects["/domains/additional-data"] = [{"name": "legal_type"}, {"name": "trademark"}]
+    cli.main(
+        (
+            "-y register s2s.aa --owner XX1 --ns ns1.test.nl --ns ns2.test.nl"
+            " --data legal_type=CCT --data trademark=1"
+        ).split()
+    )
+    [(_, _, body)] = api.writes
+    assert isinstance(body, dict)
+    assert [n["name"] for n in body["name_servers"]] == ["ns1.test.nl", "ns2.test.nl"]
+    assert body["additional_data"] == {"legal_type": "CCT", "trademark": "1"}
+
+
+@pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        ("set example.com auto_renw=yes", "no field 'auto_renw'"),
+        ("set example.com is_locked=ture", "is_locked: expected bool"),
+        ("set example.com comments=a comments=b", "comments is given twice"),
+        ("api dns.delete_group ns_group=", "not an API path"),
+        ("search s2s.com --tld aa", "leave out the extension"),
+        ("raw DELETE customers/", "not an API path"),
+    ],
+)
+def test_mistakes_are_refused(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], command: str, message: str
+) -> None:
+    api.lists["/domains"] = [{"id": 7, "domain": {"name": "example", "extension": "com"}}]
+    with pytest.raises(SystemExit):
+        cli.main(["-y", *command.split()])
+    assert message in capsys.readouterr().err
+    assert api.writes == []
+
+
+def test_text_field_keeps_a_number_as_text(api: FakeApi) -> None:
+    api.lists["/domains"] = [{"id": 7, "domain": {"name": "example", "extension": "com"}}]
+    cli.main(["-y", "set", "example.com", "comments=2026"])
+    assert api.writes == [("PUT", "/domains/7", {"comments": "2026"})]
+
+
+def test_options_cannot_be_abbreviated() -> None:
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args(["delete", "example.com", "--s"])
+
+
+def test_records_that_are_already_right(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+    cli.main(["-y", "dns-set", "example.com", "TXT", "@", "hello", "--ttl", "900"])
+    assert "nothing to change" in capsys.readouterr().err
+    assert api.writes == []

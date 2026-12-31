@@ -10,7 +10,7 @@ class InvalidInputError(OpenproviderError, ValueError):
 
 
 class ConfigError(OpenproviderError):
-    """Credentials are missing."""
+    """Credentials or settings are missing or wrong."""
 
 
 class TransportError(OpenproviderError):

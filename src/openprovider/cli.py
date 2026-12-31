@@ -16,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 from importlib.metadata import PackageNotFoundError, version
 from typing import Final, NoReturn
 
-from . import additional_data, contracts, customers, dns, domains, operations, preflight, tlds
+from . import additional_data, api, contracts, customers, dns, domains, operations, preflight, tlds
 from ._json import JsonObject, as_object, get_objects, get_str
 from .cli_help import ARGUMENTS, EXAMPLES
 from .client import Change, Client
@@ -122,7 +122,7 @@ def cmd_raw(client: Client, args: argparse.Namespace) -> None:
         return
     path = args.path
     if params:
-        path += "?" + urllib.parse.urlencode(params, doseq=True)
+        path += ("&" if "?" in path else "?") + urllib.parse.urlencode(params, doseq=True)
     run_change(client, args, Change(method, path, body), UNKNOWN_COST)
 
 
@@ -147,6 +147,8 @@ def cmd_api(client: Client, args: argparse.Namespace) -> None:
             values |= as_object(json.load(sys.stdin))
         else:
             name, text = operations.split_value(value)
+            if name in values:
+                raise ValueError(f"{name} is given twice")
             values[name] = operations.parse_value(function, name, text)
     result = operations.call(client, function, values)
     if isinstance(result, Change):
@@ -236,15 +238,11 @@ def cmd_ns(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_set(client: Client, args: argparse.Namespace) -> None:
-    values: JsonObject = {}
-    for item in args.fields:
-        key, separator, value = item.partition("=")
-        if not separator:
-            raise ValueError(f"expected field=value, got {item!r}")
-        try:
-            values[key] = json.loads(value)
-        except ValueError:
-            values[key] = value  # a plain string
+    function = api.domains.update_domain
+    values: JsonObject = {
+        name: operations.parse_value(function, name, text)
+        for name, text in operations.split_values(args.fields).items()
+    }
     run_change(client, args, domains.update_domain(domains.get_domain(client, args.domain), values))
 
 
@@ -429,7 +427,7 @@ def settings(args: argparse.Namespace) -> domains.Settings:
         nameservers=args.ns,
         ns_group=args.ns_group,
         private_whois=args.privacy,
-        additional_data=dict(operations.split_value(item) for item in args.data),
+        additional_data=operations.split_values(args.data),
     )
 
 
@@ -532,6 +530,9 @@ def cmd_dns_set(client: Client, args: argparse.Namespace) -> None:
         dns.make_record(args.zone, args.type, args.name, v, args.ttl, args.prio)
         for v in args.values
     ]
+    if dns.difference(args.zone, old, new) == ([], []):
+        print("nothing to change", file=sys.stderr)
+        return
     run_change(client, args, dns.replace_records(args.zone, old, new))
 
 
@@ -613,7 +614,8 @@ class Parser(argparse.ArgumentParser):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = Parser(prog="op", description="Openprovider command line tool")
+    # Without abbreviations: "--s" must not quietly mean --skip-quarantine.
+    parser = Parser(prog="op", description="Openprovider command line tool", allow_abbrev=False)
     add_global_options(parser, default=False)
     parser.add_argument("--version", action="version", version=f"%(prog)s {package_version()}")
     commands = parser.add_subparsers(metavar="command", required=True)
@@ -625,6 +627,7 @@ def build_parser() -> argparse.ArgumentParser:
             description=help_text,
             epilog=f"Example:\n  {EXAMPLES[name]}",
             formatter_class=argparse.RawDescriptionHelpFormatter,
+            allow_abbrev=False,
         )
         # SUPPRESS: when absent here, keep the value given before the command.
         add_global_options(sub, default=argparse.SUPPRESS)
@@ -638,7 +641,9 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="pattern",
         help="name without extension; ? is a letter, # a digit, * either (quote it); - reads stdin",
     )
-    p.add_argument("--tld", nargs="+", default=[], help="only these extensions, of any length")
+    p.add_argument(
+        "--tld", nargs="+", action="extend", default=[], help="only these extensions, of any length"
+    )
     p.add_argument(
         "--max-tld-length",
         type=int,
@@ -828,11 +833,12 @@ def add_settings(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--billing", help="contact handle (default: the owner)")
     parser.add_argument("--autorenew", default="default", choices=["on", "off", "default"])
     parser.add_argument("--privacy", action="store_true", help="hide the contacts from WHOIS")
-    parser.add_argument("--ns", nargs="+", default=[], help="nameservers")
+    parser.add_argument("--ns", nargs="+", action="extend", default=[], help="nameservers")
     parser.add_argument("--ns-group", help="nameserver group")
     parser.add_argument(
         "--data",
         nargs="+",
+        action="extend",
         default=[],
         metavar="name=value",
         help="extra data the extension asks for, see op requirements",

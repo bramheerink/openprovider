@@ -8,6 +8,7 @@ import re
 from collections.abc import Collection, Sequence
 from ipaddress import IPv4Address, IPv6Address
 from typing import Final
+from urllib.parse import unquote
 
 from .errors import InvalidInputError
 
@@ -40,7 +41,17 @@ def record_name(text: str, what: str = "record name") -> str:
     return name
 
 
-def _ascii_name(text: str, what: str) -> str:
+def host_name(text: str) -> str:
+    """What a CNAME, MX or NS record points to: a full name, never an address or wildcard."""
+    name = _ascii_name(text, "host name")
+    labels = name.split(".")
+    if len(labels) < 2 or labels[-1].isdigit() or not all(map(RECORD_LABEL.fullmatch, labels)):
+        raise InvalidInputError(f"not a full host name, as in mail.example.com: {text!r}")
+    return name
+
+
+def to_ascii(text: str, what: str = "name") -> str:
+    """In lower case, without final dot, and with other letters in their xn-- form."""
     name = text.strip().lower().removesuffix(".")
     if AMBIGUOUS & set(name):
         raise InvalidInputError(f"write {text!r} in its xn-- form")
@@ -49,6 +60,11 @@ def _ascii_name(text: str, what: str) -> str:
             name = name.encode("idna").decode("ascii")
         except UnicodeError:
             raise InvalidInputError(f"not a {what}: {text!r}") from None
+    return name
+
+
+def _ascii_name(text: str, what: str) -> str:
+    name = to_ascii(text, what)
     if not name or len(name) > MAX_NAME_LENGTH:
         raise InvalidInputError(f"not a {what}: {text!r}")
     return name
@@ -88,12 +104,14 @@ def one_of(value: str, allowed: Collection[str], what: str) -> str:
 def text(value: str, what: str) -> str:
     if not value.strip():
         raise InvalidInputError(f"{what} is empty")
+    if not value.isprintable():
+        raise InvalidInputError(f"{what} has a line break or another control character")
     return value
 
 
 def email(value: str) -> str:
     user, _, host = value.rpartition("@")
-    if not re.fullmatch(r"[^@\s]+", user):
+    if not re.fullmatch(r"[^@\s]+", user) or host != host.strip():
         raise InvalidInputError(f"not an email address: {value!r}")
     domain_name(host, "email address")
     return value
@@ -107,6 +125,19 @@ def country(value: str) -> str:
 
 def ip_address(value: str, kind: type[IPv4Address] | type[IPv6Address], what: str) -> str:
     try:
+        if "%" in value:  # an address that only means something on one machine
+            raise ValueError(value)
         return str(kind(value))
     except ValueError:
         raise InvalidInputError(f"not an {what} address: {value!r}") from None
+
+
+def api_path(path: str) -> str:
+    """Refuse a path that could reach another object than the one meant.
+
+    An empty part comes from an empty name: DELETE customers/ is not about one customer.
+    """
+    parts = unquote(path.partition("?")[0]).removeprefix("/").split("/")
+    if {"", ".", ".."} & set(parts) or re.search(r"[\s#]", path):
+        raise InvalidInputError(f"not an API path: {path!r}")
+    return path

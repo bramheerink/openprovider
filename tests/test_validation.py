@@ -1,6 +1,8 @@
 """Wrong input is refused before anything is sent."""
 
 from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from conftest import FakeApi
@@ -8,13 +10,17 @@ from conftest import FakeApi
 from openprovider import (
     Change,
     Client,
+    Config,
+    ConfigError,
     InvalidInputError,
     additional_data,
     api,
     customers,
     dns,
     domains,
+    load_config,
     operations,
+    search,
 )
 from openprovider.customers import Customer, Details
 from openprovider.domains import Domain, DomainName, Settings
@@ -73,6 +79,30 @@ WRONG: dict[str, Callable[[], object]] = {
     "email to verify": lambda: customers.restart_email_verification("ann"),
     "country": lambda: Details(country="Nederland"),
     "phone": lambda: Details(phone="0201234567"),
+    "misspelled field": lambda: domains.update_domain(DOMAIN, {"auto_renw": "on"}),
+    "text for a flag": lambda: domains.update_domain(DOMAIN, {"is_locked": "ture"}),
+    "empty owner": lambda: domains.update_domain(DOMAIN, {"owner_handle": ""}),
+    "autorenew field": lambda: domains.update_domain(DOMAIN, {"autorenew": "yes"}),
+    "empty nameservers field": lambda: domains.update_domain(DOMAIN, {"name_servers": []}),
+    "empty group setting": lambda: Settings(owner="XX1", ns_group=""),
+    "empty code to retry": lambda: domains.try_again_last_operation(DOMAIN, ""),
+    "MX to an address": lambda: dns.make_record("a.nl", "MX", "@", "192.0.2.1", priority=1),
+    "NS to a wildcard": lambda: dns.make_record("a.nl", "NS", "@", "*.example.net"),
+    "CNAME at the zone": lambda: dns.make_record("a.nl", "CNAME", "@", "example.net"),
+    "SRV value": lambda: dns.make_record("a.nl", "SRV", "_sip._tcp", "hello", priority=1),
+    "SRV without priority": lambda: dns.make_record("a.nl", "SRV", "_sip._tcp", "1 1 b.nl"),
+    "CAA value": lambda: dns.make_record("a.nl", "CAA", "@", "letsencrypt.org"),
+    "A with priority": lambda: dns.make_record("a.nl", "A", "@", "192.0.2.1", priority=1),
+    "unknown type": lambda: dns.make_record("a.nl", "AAA", "@", "192.0.2.1"),
+    "local address": lambda: dns.make_record("a.nl", "AAAA", "@", "fe80::1%eth0"),
+    "line break": lambda: dns.make_record("a.nl", "TXT", "@", "one\ntwo"),
+    "outside the zone": lambda: dns.make_record("a.nl", "A", "www.b.nl.", "192.0.2.1"),
+    "empty record name": lambda: dns.make_record("a.nl", "A", "", "192.0.2.1"),
+    "replace by nothing": lambda: dns.replace_records("a.nl", [], []),
+    "email with space": lambda: Details(email="ann@example.com "),
+    "blank city": lambda: Details(city=" "),
+    "delete without handle": lambda: customers.delete_customer(Customer("", "", "", "", {})),
+    "empty group for the API": lambda: api.dns.delete_group(""),
     "no name": lambda: customers.create_customer("", "Lee", DETAILS),
     "no address": lambda: customers.create_customer("Ann", "Lee", Details(email="a@example.com")),
     "nothing to update": lambda: customers.update_customer(
@@ -129,10 +159,15 @@ def test_new_contact() -> None:
     assert body["address"]["country"] == "NL"
 
 
-@pytest.mark.parametrize("path", ["customers/../domains/1", "dns/zones/%2e%2e/x", "./domains"])
+@pytest.mark.parametrize(
+    "path",
+    ["customers/../domains/1", "dns/zones/%2e%2e/x", "./domains", "customers/", "domains/7#/x"],
+)
 def test_path_to_another_object(api: FakeApi, client: Client, path: str) -> None:
     with pytest.raises(InvalidInputError, match="not an API path"):
         client.apply(Change("DELETE", path))
+    with pytest.raises(InvalidInputError, match="not an API path"):
+        client.get(path)
     assert api.writes == []
 
 
@@ -169,3 +204,49 @@ def test_wrong_type_for_an_operation(
 def test_wrong_type_deep_inside(client: Client, servers: object, message: str) -> None:
     with pytest.raises(InvalidInputError, match=message):
         operations.call(client, api.dns.create_group, {"name_servers": servers, "ns_group": "a"})
+
+
+def test_infinite_amount(client: Client) -> None:
+    values = {"id": 1, "accept_update_fee": float("nan")}
+    with pytest.raises(InvalidInputError, match="accept_update_fee"):
+        operations.call(client, api.domains.update_domain, values)
+
+
+def test_private_whois_through_the_general_function() -> None:
+    not_allowed = replace(DOMAIN, is_private_whois_allowed=False)
+    with pytest.raises(InvalidInputError, match="no private WHOIS"):
+        domains.update_domain(not_allowed, {"is_private_whois_enabled": True})
+
+
+@pytest.mark.parametrize("pattern", ["s2s.com", "my shop", "-?", ""])
+def test_pattern_that_is_no_name(pattern: str) -> None:
+    with pytest.raises(InvalidInputError):
+        search.expand(pattern)
+
+
+def test_more_names_when_more_checks_are_allowed() -> None:
+    with pytest.raises(search.TooManyChecksError):
+        search.expand("a**")
+    assert len(search.expand("a**", max_names=2000)) == 36 * 36
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"api_url": "api.example"},
+        {"api_url": "http://api.example.com"},
+        {"ip": "nonsense"},
+    ],
+)
+def test_wrong_settings(settings: dict[str, str]) -> None:
+    with pytest.raises(ConfigError):
+        Config("user", "secret", **settings)  # type: ignore[arg-type]
+
+
+def test_credentials_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("OP_USERNAME", "OP_PASSWORD", "OP_IP", "OP_API"):
+        monkeypatch.delenv(key, raising=False)
+    path = tmp_path / "credentials"
+    path.write_text("# comment\nexport OP_USERNAME='ann'\nOP_PASSWORD=ends-with-quote\"\n")
+    config = load_config(path)
+    assert (config.username, config.password) == ("ann", 'ends-with-quote"')

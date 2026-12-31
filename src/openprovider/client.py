@@ -15,12 +15,12 @@ from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Final
 
+from . import _validate
 from ._json import JsonObject, as_object, get_int, get_object, get_objects, get_str
 from .config import Config, load_config
 from .errors import (
     ApiError,
     AuthenticationError,
-    InvalidInputError,
     TransportError,
     UnexpectedResponseError,
 )
@@ -44,6 +44,9 @@ class Change:
     path: str
     body: Mapping[str, object] | None = None
     params: Mapping[str, object] | None = None
+
+    def __post_init__(self) -> None:
+        _validate.api_path(self.path)
 
 
 class Client:
@@ -80,9 +83,7 @@ class Client:
         body: Mapping[str, object] | None = None,
     ) -> object:
         """Call the API and return "data" from the response as is; logs in when needed."""
-        # The server could resolve these to another object than the one meant.
-        if {".", ".."} & set(urllib.parse.unquote(path.partition("?")[0]).split("/")):
-            raise InvalidInputError(f"not an API path: {path!r}")
+        _validate.api_path(path)
         token = self._get_token()
         status, response = self._send(method, path, params, body, token)
         if status == HTTPStatus.UNAUTHORIZED or response.get("code") == CODE_NOT_AUTHENTICATED:

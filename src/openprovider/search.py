@@ -7,6 +7,7 @@ from decimal import Decimal
 from itertools import product
 from typing import Final
 
+from . import _validate
 from .client import Client
 from .domains import DomainName, check_domain, parse_domain
 from .errors import InvalidInputError
@@ -49,14 +50,17 @@ class Offer:
     is_premium: bool
 
 
-def expand(pattern: str) -> list[str]:
+def expand(pattern: str, max_names: int = MAX_CHECKS) -> list[str]:
     """Names matching pattern: ? is a letter, # a digit, * either."""
+    example = "".join("0" if c in WILDCARDS else c for c in pattern)
+    if "." in _validate.domain_name(f"{example}.com", "name to search").removesuffix(".com"):
+        raise InvalidInputError(f"leave out the extension: {pattern!r}")
     choices = [WILDCARDS.get(c, c) for c in pattern.lower()]
     count = 1
     for c in choices:
         count *= len(c)
-    if count > MAX_CHECKS:
-        raise TooManyChecksError(f"{pattern!r} matches {count} names, at most {MAX_CHECKS} allowed")
+    if count > max_names:
+        raise TooManyChecksError(f"{pattern!r} matches {count} names, at most {max_names} allowed")
     return ["".join(p) for p in product(*choices)]
 
 
@@ -84,7 +88,7 @@ def search(
     Extensions are filtered on price before any availability check. Renewal prices can
     be a day old unless refresh is set; availability and first-year prices are live.
     """
-    names = list(dict.fromkeys(n for p in patterns for n in expand(p)))
+    names = list(dict.fromkeys(n for p in patterns for n in expand(p, max_checks)))
     tlds = {
         t.name: t for t in select_tlds(list_tlds(client, criteria.tlds, refresh=refresh), criteria)
     }

@@ -131,6 +131,7 @@ HELPERS = {
     "contracts.list_contracts",
     "customers.parse_phone",
     "dns.add_records",
+    "dns.difference",
     "dns.find_records",
     "dns.make_record",
     "dns.relative_name",

@@ -13,6 +13,7 @@ from ._json import JsonObject, get_object, get_str, given
 from .client import Change, Client
 from .errors import InvalidInputError
 
+ITALY: Final = "+39"
 REQUIRED: Final = ("email", "phone", "street", "number", "zipcode", "city", "country")
 """Details that a new contact must have."""
 
@@ -55,6 +56,10 @@ class Details:
             parse_phone(self.phone)
         if self.country is not None:
             _validate.country(self.country)
+        for name in ("street", "number", "zipcode", "city"):
+            value = getattr(self, name)
+            if value is not None:
+                _validate.text(value, name)
 
 
 def _parse(raw: JsonObject) -> Customer:
@@ -105,7 +110,7 @@ def update_customer(contact: Customer, details: Details) -> Change:
 
 def delete_customer(contact: Customer) -> Change:
     """Remove a contact. The API refuses while a domain uses it."""
-    return api.customers.delete_customer(contact.handle)
+    return api.customers.delete_customer(_validate.handle(contact.handle))
 
 
 def list_domain_email_verifications(client: Client) -> list[JsonObject]:
@@ -148,12 +153,14 @@ def _merged(current: JsonObject, key: str, new: JsonObject) -> JsonObject | None
 
 def parse_phone(text: str) -> JsonObject:
     """Split "+31 20 1234567" into the parts the API wants."""
-    match = re.fullmatch(r"(\+\d{1,3})[ .-]0?(\d+)[ .-](\d[\d ]*)", text.strip())
+    match = re.fullmatch(r"(\+\d{1,3})[ .-](\d+)[ .-](\d[\d -]*)", text.strip())
     if not match:
         raise InvalidInputError(f'write the phone number as "+31 20 1234567", not {text!r}')
     country, area, subscriber = match.groups()
+    if country != ITALY:  # the only place where the 0 stays in international numbers
+        area = area.removeprefix("0")
     return {
         "country_code": country,
         "area_code": area,
-        "subscriber_number": subscriber.replace(" ", ""),
+        "subscriber_number": re.sub(r"\D", "", subscriber),
     }
