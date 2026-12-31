@@ -16,9 +16,10 @@ from openprovider import (
     InvalidInputError,
     NoAnswerError,
     TransportError,
+    domains,
     load_config,
 )
-from openprovider.domains import check_domain, parse_domain
+from openprovider.domains import Settings, check_domain, parse_domain
 
 
 def test_token_is_cached_privately_and_reused(api: FakeApi, client: Client) -> None:
@@ -59,6 +60,30 @@ def test_all_pages_in_order(api: FakeApi, client: Client) -> None:
     assert [t["name"] for t in client.list_all("tlds")] == [f"t{i}" for i in range(23)]
 
 
+@pytest.mark.parametrize(("given", "missing"), [(0, 3), (2, 1), (3, 0)])
+def test_incomplete_list_is_told(
+    api: FakeApi,
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    given: int,
+    missing: int,
+) -> None:
+    api.tlds = [tld(f"t{i}", 1, 1) for i in range(given)]
+    right = api.page
+
+    def page(*args: Any) -> tuple[int, dict[str, object]]:
+        status, answer = right(*args)
+        assert isinstance(answer["data"], dict)
+        answer["data"]["total"] += missing
+        return status, answer
+
+    monkeypatch.setattr(api, "page", page)
+    assert len(client.list_all("tlds")) == given
+    expected = [f"tlds: got {given} of the 3 results that the API reports"] if missing else []
+    assert caplog.messages == expected
+
+
 def test_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for key in (
         "OPENPROVIDER_USERNAME",
@@ -80,6 +105,54 @@ def test_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_change_without_an_answer(api: FakeApi, client: Client) -> None:
     api.hang_up = True
     with pytest.raises(NoAnswerError, match="may have been made"):
+        client.apply(Change("POST", "domains/7/renew", {"period": 1}))
+    assert len(api.writes) == 1
+
+
+CHANGES = {
+    "register": domains.create_domain("s2s.aa", Settings(owner="XX1")),
+    "transfer": domains.transfer_domain("s2s.aa", Settings(owner="XX1"), "c0de"),
+    "renew": Change("POST", "domains/7/renew", {"period": 1}),
+    "trade": Change("POST", "domains/trade", {"owner_handle": "XX1"}),
+}
+
+
+@pytest.mark.parametrize("change", CHANGES.values(), ids=CHANGES)
+def test_change_that_times_out_is_sent_once(
+    api: FakeApi, client: Client, monkeypatch: pytest.MonkeyPatch, change: Change
+) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    right = api.handle
+
+    def slow(method: str, path: str, *args: Any) -> tuple[int, dict[str, object]]:
+        answer = right(method, path, *args)
+        if api.writes:
+            api.wake_up.wait(10)
+        return answer
+
+    request = client.request
+    monkeypatch.setattr(api, "handle", slow)
+    monkeypatch.setattr(client, "request", lambda *args: request(*args, timeout=0.3))
+    with pytest.raises(NoAnswerError, match="may have been made"):
+        client.apply(change)
+    assert len(api.writes) == 1
+
+
+@pytest.mark.parametrize(
+    ("answer", "message"),
+    [
+        ((200, b'{"code": 311, "desc": "not enough money"}'), "code 311: not enough money"),
+        ((429, b'{"code": 7, "desc": "slow down"}'), "HTTP 429, code 7: slow down"),
+        ((429, b'{"desc": ""}'), "too many requests"),
+        ((429, b"<html>"), "too many requests"),
+        ((429, b""), "too many requests"),
+    ],
+)
+def test_refused_change_is_sent_once(
+    api: FakeApi, client: Client, answer: tuple[int, bytes], message: str
+) -> None:
+    api.broken_answer = answer
+    with pytest.raises(ApiError, match=message):
         client.apply(Change("POST", "domains/7/renew", {"period": 1}))
     assert len(api.writes) == 1
 

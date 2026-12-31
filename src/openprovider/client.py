@@ -146,6 +146,8 @@ class Client:
             status, response = self._send(method, path, params, body, token, timeout)
         self._is_token_accepted = True
         code = get_int(response, "code", 0)
+        if status == HTTPStatus.TOO_MANY_REQUESTS:  # refused, whatever else the answer has
+            raise ApiError(status, code, get_str(response, "desc") or "too many requests")
         is_error = status >= HTTPStatus.MULTIPLE_CHOICES
         if method != "GET" and ("code" not in response or (is_error and code == 0)):
             raise UnexpectedResponseError(f"HTTP {status} without a clear result")
@@ -156,7 +158,11 @@ class Client:
         return response.get("data")
 
     def list_all(self, path: str, params: Mapping[str, object] | None = None) -> list[JsonObject]:
-        """All results of a paged endpoint. Pages after the first load in parallel."""
+        """All results of a paged endpoint. Pages after the first load in parallel.
+
+        Logs a warning when the API gives fewer than the total it reports. That is no error:
+        for some lists its total is always too high.
+        """
 
         def page(offset: int) -> JsonObject:
             return self.get(path, {**(params or {}), "limit": PAGE_SIZE, "offset": offset})
@@ -169,6 +175,10 @@ class Client:
             with ThreadPoolExecutor(MAX_PARALLEL_REQUESTS) as pool:
                 for data in pool.map(page, offsets):
                     results += get_objects(data, "results")
+        if len(results) < total:
+            log.warning(
+                "%s: got %d of the %d results that the API reports", path, len(results), total
+            )
         return results
 
     def login(self) -> None:
@@ -313,6 +323,8 @@ class Client:
         try:
             return status, as_object(json.loads(raw)) if raw else {}
         except ValueError as e:
+            if status == HTTPStatus.TOO_MANY_REQUESTS:
+                return status, {}
             raise UnexpectedResponseError(f"HTTP {status}: not JSON: {raw[:300]!r}") from e
 
 

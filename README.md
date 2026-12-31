@@ -294,7 +294,8 @@ your own credentials. It never changes anything.
   reports success but removes nothing.
 - `domains/check` accepts 15 domains per request, not 20 (code 701).
 - Lists are paged with `limit`/`offset`, and `data.total` gives the count.
-  `Client.list_all()` follows the pages.
+  `Client.list_all()` follows the pages, and logs a warning when it gets fewer results than
+  the API reports.
 
 ## License
 

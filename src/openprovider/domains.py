@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
+from http import HTTPStatus
 from ipaddress import IPv4Address, IPv6Address
 from itertools import batched
 from typing import Final
@@ -204,7 +205,9 @@ def check_domain(
 
 def _is_calls_limit(error: OpenproviderError) -> bool:
     """Whether the API asks to slow down; more requests would only make it worse."""
-    return isinstance(error, ApiError) and error.code == CODE_CALLS_LIMIT
+    return isinstance(error, ApiError) and (
+        error.code == CODE_CALLS_LIMIT or error.status == HTTPStatus.TOO_MANY_REQUESTS
+    )
 
 
 def _groups(names: Iterable[DomainName]) -> list[Sequence[DomainName]]:
