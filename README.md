@@ -87,11 +87,13 @@ Every command that changes something prints the request and asks
 ### In scripts
 
 `--json` gives JSON on standard output; messages go to standard error, and any
-failure exits with a non-zero status.
+failure exits with a non-zero status. `check`, `price` and `search` read names from
+standard input when you pass `-`.
 
 ```sh
 op domains --json > domains.json                     # everything about all domains
 op domains --json | jq -r '.[] | select(.autorenew != "on") | .domain | "\(.name).\(.extension)"'
+op check - < names.txt
 op autorenew example.com off -y
 ```
 

@@ -157,11 +157,11 @@ def account(api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fa
     return api
 
 
-def run_op(*arguments: str) -> str:
+def run_op(*arguments: str, stdin: str = "") -> str:
     """Run op as its own process, without a terminal, and return standard output."""
     command = [sys.executable, "-m", "openprovider", *arguments]
     return subprocess.run(
-        command, check=True, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60
+        command, check=True, capture_output=True, text=True, input=stdin, timeout=60
     ).stdout
 
 
@@ -185,6 +185,21 @@ def test_json_output(account: FakeApi, case: Read) -> None:
         pytest.skip("prints only a message")
     json.loads(run_op(*case.arguments.split(), "--json"))
     json.loads(run_op("--json", *case.arguments.split()))
+
+
+@pytest.mark.parametrize("command", ["check", "price"])
+def test_names_from_standard_input(account: FakeApi, command: str) -> None:
+    output = run_op(command, "-", stdin="a.aa\nb.aa c.aa\n")
+    assert [line.split()[0].rstrip(":") for line in output.splitlines()] == ["a.aa", "b.aa", "c.aa"]
+
+
+def test_reader_that_stops_early(account: FakeApi) -> None:
+    command = [sys.executable, "-m", "openprovider", "domains", "--json"]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        assert process.stdout is not None and process.stderr is not None
+        process.stdout.close()
+        errors = process.stderr.read()
+    assert (process.returncode, errors) == (cli.EXIT_BROKEN_PIPE, b"")
 
 
 def test_failure_has_exit_status(account: FakeApi) -> None:

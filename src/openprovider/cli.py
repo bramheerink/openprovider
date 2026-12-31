@@ -6,10 +6,12 @@ Commands that change something show the request and ask first.
 import argparse
 import json
 import logging
+import os
 import sys
 import urllib.parse
 from collections.abc import Callable, Sequence
 from decimal import Decimal, InvalidOperation
+from importlib.metadata import PackageNotFoundError, version
 from typing import Final
 
 from . import dns, domains, tlds
@@ -22,6 +24,8 @@ DEFAULT_MAX_TLD_LENGTH: Final = 2
 DEFAULT_MAX_RENEW: Final = Decimal(15)
 EXIT_ERROR: Final = 1
 EXIT_INTERRUPTED: Final = 130
+EXIT_BROKEN_PIPE: Final = 141  # what a shell reports for SIGPIPE
+STDIN: Final = "-"
 YES: Final = ("y", "yes", "j", "ja")
 
 Command = Callable[[Client, argparse.Namespace], None]
@@ -29,6 +33,14 @@ Command = Callable[[Client, argparse.Namespace], None]
 
 def show_json(data: object) -> None:
     print(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+def words(arguments: Sequence[str]) -> list[str]:
+    """The arguments, with "-" replaced by the words on standard input."""
+    result: list[str] = []
+    for argument in arguments:
+        result += sys.stdin.read().split() if argument == STDIN else [argument]
+    return result
 
 
 def confirm(args: argparse.Namespace, change: Change) -> bool:
@@ -164,7 +176,7 @@ def cmd_authcode(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_check(client: Client, args: argparse.Namespace) -> None:
-    rows = domains.check(client, [domains.parse_domain(d) for d in args.domains])
+    rows = domains.check(client, [domains.parse_domain(d) for d in words(args.domains)])
     if args.json:
         return show_json(
             [
@@ -192,7 +204,7 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
         max_first_year=args.max_first_year,
         include_premium=args.premium,
     )
-    offers = search(client, args.patterns, criteria, args.max_checks, refresh=args.refresh)
+    offers = search(client, words(args.patterns), criteria, args.max_checks, refresh=args.refresh)
     if args.json:
         return show_json(
             [
@@ -230,7 +242,7 @@ def describe_quote(domain: str, quote: domains.Quote) -> str:
 
 
 def cmd_price(client: Client, args: argparse.Namespace) -> None:
-    quotes = {d: domains.get_quote(client, d) for d in args.domains}
+    quotes = {d: domains.get_quote(client, d) for d in words(args.domains)}
     if args.json:
         return show_json(
             [
@@ -347,6 +359,13 @@ def amount(text: str) -> Decimal:
     return value
 
 
+def package_version() -> str:
+    try:
+        return version("openprovider")
+    except PackageNotFoundError:
+        return "(not installed)"
+
+
 def add_global_options(parser: argparse.ArgumentParser, default: object) -> None:
     """Options that work both before and after the command."""
 
@@ -361,6 +380,7 @@ def add_global_options(parser: argparse.ArgumentParser, default: object) -> None
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="op", description="Openprovider command line tool")
     add_global_options(parser, default=False)
+    parser.add_argument("--version", action="version", version=f"%(prog)s {package_version()}")
     commands = parser.add_subparsers(metavar="command", required=True)
 
     def command(name: str, function: Command, help_text: str) -> argparse.ArgumentParser:
@@ -375,7 +395,7 @@ def build_parser() -> argparse.ArgumentParser:
         "patterns",
         nargs="+",
         metavar="pattern",
-        help="name without extension; ? is a letter, # a digit, * either (quote it)",
+        help="name without extension; ? is a letter, # a digit, * either (quote it); - reads stdin",
     )
     p.add_argument("--tld", nargs="+", default=[], help="only these extensions, of any length")
     p.add_argument(
@@ -401,9 +421,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p = command("check", cmd_check, "availability and registration price")
-    p.add_argument("domains", nargs="+")
+    p.add_argument("domains", nargs="+", help="domain names; - reads them from stdin")
     p = command("price", cmd_price, "live first-year and renewal price of exact names")
-    p.add_argument("domains", nargs="+")
+    p.add_argument("domains", nargs="+", help="domain names; - reads them from stdin")
     p = command("tld", cmd_tld, "extension details and prices")
     p.add_argument("tld")
     p = command("register", cmd_register, "register a domain")
@@ -488,6 +508,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     try:
         args.function(Client(), args)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # The reader stopped early, as in "op domains | head". Python would fail
+        # again when it flushes standard output at exit.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(EXIT_BROKEN_PIPE)
     except (OpenproviderError, ValueError) as e:
         print("error:", e, file=sys.stderr)
         sys.exit(EXIT_ERROR)
