@@ -13,11 +13,6 @@ from .output import NO_COST, UNKNOWN_COST, run_change, show_json, show_object
 from .stdin import STDIN
 
 
-def cmd_login(client: Client, args: argparse.Namespace) -> None:
-    client.login()
-    print("ok, token cached in", client.config.cache_dir)
-
-
 def cmd_reseller(client: Client, args: argparse.Namespace) -> None:
     show_object(client.get("resellers", {"with_statistics": True}), as_json=args.json)
 

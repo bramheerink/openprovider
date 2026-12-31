@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Final
 
 STDIN: Final = "-"
+YES: Final = ("y", "yes", "j", "ja")
 
 
 def words(arguments: Sequence[str]) -> list[str]:
@@ -14,6 +15,16 @@ def words(arguments: Sequence[str]) -> list[str]:
     for argument in arguments:
         result += sys.stdin.read().split() if argument == STDIN else [argument]
     return result
+
+
+def ask(question: str) -> str:
+    """The answer from the terminal; empty at Ctrl-D."""
+    print(question, end="", file=sys.stderr, flush=True)
+    return sys.stdin.readline().strip()
+
+
+def is_yes(answer: str) -> bool:
+    return answer.lower() in YES
 
 
 def read_auth_code(value: str | None) -> str:

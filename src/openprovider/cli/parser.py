@@ -10,7 +10,7 @@ from typing import Final, NoReturn
 from .. import dns
 from ..client import Client
 from ..search import MAX_CHECKS
-from . import account, domain, find, zone
+from . import account, domain, find, login, zone
 from .help import ARGUMENTS, EXAMPLES
 
 DEFAULT_MAX_TLD_LENGTH: Final = 2
@@ -262,7 +262,8 @@ def add_account_commands(command: AddCommand) -> None:
     p.add_argument("email")
     command("contracts", account.cmd_contracts, "list contracts and whether you signed them")
     command("reseller", account.cmd_reseller, "account details and balance")
-    command("login", account.cmd_login, "log in and cache the token")
+    p = command("login", login.cmd_login, "log in and cache the token")
+    p.add_argument("--new", action="store_true", help="ask for a username and password")
     p = command(
         "api", account.cmd_api, "every operation of the API: op api ssl.list_orders status=ACT"
     )

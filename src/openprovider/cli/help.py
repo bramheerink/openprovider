@@ -49,7 +49,7 @@ EXAMPLES: Final = {
     "verify-email": "op verify-email ann@example.com",
     "contracts": "op contracts",
     "reseller": "op reseller",
-    "login": "op login",
+    "login": "op login --new",
     "api": "op api customers.create_customer --template > owner.json",
     "raw": "op raw GET domains -p limit=5",
 }

@@ -13,6 +13,10 @@ class ConfigError(OpenproviderError):
     """Credentials or settings are missing or wrong."""
 
 
+class MissingCredentialsError(ConfigError):
+    """There is no username, or no way to get the password."""
+
+
 class TransportError(OpenproviderError):
     """The API could not be reached."""
 

@@ -1,26 +1,36 @@
 """Credentials from the environment or ~/.config/openprovider/credentials."""
 
+import logging
 import os
+import shlex
+import stat
+import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit
 
-from .errors import ConfigError
+from ._files import write_private
+from .errors import ConfigError, MissingCredentialsError
 
 DEFAULT_API_URL: Final = "https://api.openprovider.eu/v1beta"
 DEFAULT_IP: Final = "0.0.0.0"
 CREDENTIALS_FILE: Final = Path("~/.config/openprovider/credentials")
 CACHE_DIR: Final = Path("~/.cache/openprovider")
 LOCAL_HOSTS: Final = ("localhost", "127.0.0.1", "::1")
-KEYS: Final = ("OP_USERNAME", "OP_PASSWORD", "OP_IP", "OP_API")
+PASSWORD_KEYS: Final = ("OP_PASSWORD", "OP_PASSWORD_COMMAND")
+KEYS: Final = ("OP_USERNAME", *PASSWORD_KEYS, "OP_IP", "OP_API")
+
+log = logging.getLogger("openprovider")
 
 
 @dataclass(frozen=True)
 class Config:
     username: str
-    password: str = field(repr=False)
+    password: str | Callable[[], str] = field(repr=False)
+    """The password, or a function that gets it. That is only called to log in."""
     ip: str = DEFAULT_IP
     api_url: str = DEFAULT_API_URL
     cache_dir: Path | None = None
@@ -43,22 +53,87 @@ def _unquoted(value: str) -> str:
     return value[1:-1] if is_quoted else value
 
 
-def load_config(path: Path = CREDENTIALS_FILE) -> Config:
-    """Read KEY=VALUE lines from path; environment variables take precedence."""
+def load_config(
+    path: Path = CREDENTIALS_FILE,
+    *,
+    username: str | None = None,
+    ask_password: Callable[[str], str] | None = None,
+) -> Config:
+    """Read KEY=VALUE lines from path; environment variables take precedence.
+
+    ask_password gets the username, and is called to log in when no password is stored.
+    """
     path = path.expanduser()
-    values: dict[str, str] = {}
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            key, separator, value = line.strip().partition("=")
-            if separator and not key.startswith("#"):
-                values[key.removeprefix("export ").strip()] = _unquoted(value.strip())
-    values.update({key: os.environ[key] for key in KEYS if os.environ.get(key)})
-    if not values.get("OP_USERNAME") or not values.get("OP_PASSWORD"):
-        raise ConfigError(f"no credentials: set OP_USERNAME and OP_PASSWORD, or put them in {path}")
+    values = _read_file(path)
+    from_environment = {key: os.environ[key] for key in KEYS if os.environ.get(key)}
+    if any(key in from_environment for key in PASSWORD_KEYS):
+        values = {key: value for key, value in values.items() if key not in PASSWORD_KEYS}
+    values |= from_environment
+    username = username or values.get("OP_USERNAME")
+    if not username:
+        raise MissingCredentialsError(f"no username: run op login --new, or set it in {path}")
     return Config(
-        username=values["OP_USERNAME"],
-        password=values["OP_PASSWORD"],
+        username=username,
+        password=_password(values, username, ask_password),
         ip=values.get("OP_IP") or DEFAULT_IP,
         api_url=values.get("OP_API") or DEFAULT_API_URL,
         cache_dir=CACHE_DIR.expanduser(),
     )
+
+
+def save_credentials(username: str, password: str | None, path: Path = CREDENTIALS_FILE) -> None:
+    """Store the username, and the password if given. Other lines in the file stay."""
+    path = path.expanduser()
+    replaced = {"OP_USERNAME", "OP_PASSWORD"}
+    if password is not None:
+        replaced.add("OP_PASSWORD_COMMAND")
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    kept = [line for line in lines if _parse_line(line)[0] not in replaced]
+    new = [f'OP_USERNAME="{username}"']
+    if password is not None:
+        new.append(f'OP_PASSWORD="{password}"')
+    write_private(path, "\n".join([*new, *kept]) + "\n")
+
+
+def _read_file(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    values = dict(map(_parse_line, path.read_text(encoding="utf-8").splitlines()))
+    if values.get("OP_PASSWORD") and path.stat().st_mode & (stat.S_IRGRP | stat.S_IROTH):
+        log.warning("others can read your password: chmod 600 %s", path)
+    return values
+
+
+def _parse_line(line: str) -> tuple[str, str]:
+    """Key and value; the key is empty for a comment or anything else."""
+    key, separator, value = line.strip().partition("=")
+    if not separator or key.startswith("#"):
+        return "", ""
+    return key.removeprefix("export ").strip(), _unquoted(value.strip())
+
+
+def _password(
+    values: dict[str, str], username: str, ask: Callable[[str], str] | None
+) -> str | Callable[[], str]:
+    password, command = (values.get(key) for key in PASSWORD_KEYS)
+    if password and command:
+        raise ConfigError("set OP_PASSWORD or OP_PASSWORD_COMMAND, not both")
+    if password:
+        return password
+    if command:
+        return lambda: _run_password_command(command)
+    if ask:
+        return lambda: ask(username)
+    raise MissingCredentialsError("no password: set OP_PASSWORD or OP_PASSWORD_COMMAND")
+
+
+def _run_password_command(command: str) -> str:
+    """What the command prints. It can use the terminal to ask you something."""
+    try:
+        done = subprocess.run(shlex.split(command), stdout=subprocess.PIPE, text=True, check=True)
+    except (OSError, ValueError, subprocess.CalledProcessError) as e:
+        raise ConfigError(f"OP_PASSWORD_COMMAND failed: {e}") from e
+    password = done.stdout.rstrip("\r\n")
+    if not password:
+        raise ConfigError("OP_PASSWORD_COMMAND printed nothing")
+    return password

@@ -9,11 +9,11 @@ from typing import Final
 
 from .. import preflight
 from ..client import Change, Client
+from .stdin import ask, is_yes
 
 SECRETS: Final = ("auth_code",)
 NO_COST: Final = "none"
 UNKNOWN_COST: Final = "unknown, Openprovider may charge for this"
-YES: Final = ("y", "yes", "j", "ja")
 NO_DATE: Final = "0000-00-00 00:00:00"
 
 
@@ -59,8 +59,7 @@ def confirm(args: argparse.Namespace, change: Change) -> bool:
         return True
     if not sys.stdin.isatty():
         raise ValueError("refusing to change without a terminal; pass -y")
-    print("Apply? [y/N] ", end="", file=sys.stderr, flush=True)
-    return sys.stdin.readline().strip().lower() in YES  # empty at Ctrl-D: no
+    return is_yes(ask("Apply? [y/N] "))
 
 
 def require(checks: Sequence[preflight.Check]) -> None:

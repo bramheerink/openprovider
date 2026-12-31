@@ -20,18 +20,24 @@ without installing.
 
 1. In the Openprovider control panel, enable API access and whitelist the IP you
    call from (or allow all).
-2. Store your credentials:
+2. Run `op login --new`. It asks for your username and password, tries them, and stores
+   the username in `~/.config/openprovider/credentials`. The password is only stored if
+   you say so.
 
-   ```sh
-   mkdir -p ~/.config/openprovider
-   cp credentials.example ~/.config/openprovider/credentials
-   chmod 600 ~/.config/openprovider/credentials
-   $EDITOR ~/.config/openprovider/credentials
-   ```
+Without a stored password, `op` asks for it when it has to log in. A login lasts two
+days; its token is kept in `~/.cache/openprovider`, readable by you alone.
 
-The environment variables `OP_USERNAME`, `OP_PASSWORD`, `OP_IP` and `OP_API`
-override the file. The login token and price list are cached in
-`~/.cache/openprovider`.
+To use a password manager, put the command that prints the password in the file. Your
+password manager then decides whether to ask you for permission:
+
+```sh
+OP_PASSWORD_COMMAND=pass show openprovider
+```
+
+On a server or in CI, set the environment variables `OP_USERNAME` and `OP_PASSWORD` (or
+`OP_PASSWORD_COMMAND`); they override the file, as do `OP_IP` and `OP_API`. In your own
+code, pass `Config(username=..., password=...)`, where the password can also be a function
+that gets it. See [credentials.example](credentials.example) for every setting.
 
 ## Find a short, cheap domain
 

@@ -8,8 +8,8 @@ import sys
 from collections.abc import Sequence
 from typing import Final
 
-from ..client import Client
 from ..errors import OpenproviderError
+from .login import connect
 from .parser import build_parser
 
 EXIT_ERROR: Final = 1
@@ -21,7 +21,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     logging.basicConfig(format="%(levelname)s %(message)s")
     args = build_parser().parse_args(argv)
     try:
-        args.function(Client(), args)
+        args.function(connect(), args)
         sys.stdout.flush()
     except BrokenPipeError:
         # The reader stopped early, as in "op domains | head". Python would fail

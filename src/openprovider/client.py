@@ -2,8 +2,6 @@
 
 import json
 import logging
-import os
-import tempfile
 import threading
 import time
 import urllib.error
@@ -17,6 +15,7 @@ from http.client import HTTPException
 from typing import Final
 
 from . import _validate
+from ._files import write_private
 from ._json import JsonObject, as_object, get_int, get_object, get_objects, get_str
 from .config import Config, load_config
 from .errors import (
@@ -133,9 +132,10 @@ class Client:
             return self._token
 
     def _login(self) -> str:
+        password = self.config.password
         credentials = {
             "username": self.config.username,
-            "password": self.config.password,
+            "password": password if isinstance(password, str) else password(),
             "ip": self.config.ip,
         }
         status, response = self._send("POST", "auth/login", body=credentials)
@@ -182,12 +182,7 @@ class Client:
             "value": value,
         }
         try:
-            directory.mkdir(parents=True, exist_ok=True)
-            # mkstemp creates the file with mode 600; replacing is atomic.
-            fd, temporary = tempfile.mkstemp(dir=directory)
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(cached, f)
-            os.replace(temporary, directory / name)
+            write_private(directory / name, json.dumps(cached))
         except OSError as e:
             log.warning("cannot write the cache in %s: %s", directory, e)
 
