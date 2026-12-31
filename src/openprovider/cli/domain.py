@@ -6,7 +6,16 @@ import sys
 from .. import api, domains, operations, preflight
 from .._json import JsonObject, get_objects, get_str
 from ..client import Client
-from .output import NO_COST, UNKNOWN_COST, require, run_change, show_json, show_line, show_object
+from .output import (
+    NO_COST,
+    UNKNOWN_COST,
+    refuse_secrets,
+    require,
+    run_change,
+    show_json,
+    show_line,
+    show_object,
+)
 from .stdin import read_auth_code
 
 
@@ -97,6 +106,7 @@ def cmd_set(client: Client, args: argparse.Namespace) -> None:
         name: operations.parse_value(function, name, text)
         for name, text in operations.split_values(args.fields).items()
     }
+    refuse_secrets(values, "use openprovider api domains.update_domain -")
     run_change(
         client,
         args,

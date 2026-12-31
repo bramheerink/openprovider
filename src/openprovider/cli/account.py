@@ -9,7 +9,15 @@ from dataclasses import asdict, fields
 from .. import contracts, customers, operations
 from .._json import JsonObject, as_object, get_str
 from ..client import Change, Client
-from .output import NO_COST, UNKNOWN_COST, run_change, show_json, show_line, show_object
+from .output import (
+    NO_COST,
+    UNKNOWN_COST,
+    refuse_secrets,
+    run_change,
+    show_json,
+    show_line,
+    show_object,
+)
 from .stdin import STDIN
 
 
@@ -33,7 +41,12 @@ def cmd_raw(client: Client, args: argparse.Namespace) -> None:
         if not separator:
             raise ValueError(f"expected k=v, got {param!r}")
         params.setdefault(key, []).append(value)
-    body = as_object(json.loads(args.data)) if args.data else None
+    query = dict(urllib.parse.parse_qsl(args.path.partition("?")[2]))
+    refuse_secrets({**query, **params}, "send it in the body, with --data -")
+    text = sys.stdin.read() if args.data == STDIN else args.data
+    body = as_object(json.loads(text)) if text else None
+    if args.data != STDIN:
+        refuse_secrets(body, "pass --data -, and the JSON on standard input")
     method = args.method.upper()
     if method == "GET":
         show_json(client.request(method, args.path, params, body))
@@ -68,6 +81,7 @@ def cmd_api(client: Client, args: argparse.Namespace) -> None:
             if name in values:
                 raise ValueError(f"{name} is given twice")
             values[name] = operations.parse_value(function, name, text)
+            refuse_secrets({name: values[name]}, "pass -, and the fields as JSON on standard input")
     result = operations.call(client, function, values)
     if isinstance(result, Change):
         run_change(client, args, result, UNKNOWN_COST)
