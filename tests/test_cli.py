@@ -1,3 +1,4 @@
+import io
 import json
 
 import pytest
@@ -98,10 +99,21 @@ def test_options_given_more_than_once_add_up(api: FakeApi) -> None:
     api.tlds = [tld("aa", 5, 5)]
     api.objects["/domains/additional-data"] = [{"name": "legal_type"}, {"name": "trademark"}]
     cli.main(
-        (
-            "-y register s2s.aa --owner XX1 --ns ns1.test.nl --ns ns2.test.nl"
-            " --data legal_type=CCT --data trademark=1"
-        ).split()
+        [
+            "-y",
+            "register",
+            "s2s.aa",
+            "--owner",
+            "XX1",
+            "--ns",
+            "ns1.test.nl",
+            "--ns",
+            "ns2.test.nl",
+            "--data",
+            "legal_type=CCT",
+            "--data",
+            "trademark=1",
+        ]
     )
     [(_, _, body)] = api.writes
     assert isinstance(body, dict)
@@ -145,3 +157,34 @@ def test_records_that_are_already_right(api: FakeApi, capsys: pytest.CaptureFixt
     cli.main(["-y", "dns-set", "example.com", "TXT", "@", "hello", "--ttl", "900"])
     assert "nothing to change" in capsys.readouterr().err
     assert api.writes == []
+
+
+@pytest.mark.parametrize("command", ["retry example.com", "set example.com comments=x"])
+def test_cost_that_cannot_be_known(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    api.lists["/domains"] = [{"id": 7, "domain": {"name": "example", "extension": "com"}}]
+    cli.main(["-n", *command.split()])
+    assert "cost: unknown" in capsys.readouterr().err
+
+
+def test_end_of_input_means_no(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Terminal(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setattr("sys.stdin", Terminal(""))
+    cli.main(["nsgroup-rm", "mine"])
+    captured = capsys.readouterr()
+    assert "Apply?" in captured.err
+    assert captured.out == ""
+    assert api.writes == []
+
+
+def test_unknown_extension(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    with pytest.raises(SystemExit):
+        cli.main(["search", "s2s", "--tld", "aa", "nosuch"])
+    assert "does not sell: nosuch" in capsys.readouterr().err

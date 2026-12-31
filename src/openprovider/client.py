@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from http import HTTPStatus
+from http.client import HTTPException
 from typing import Final
 
 from . import _validate
@@ -21,6 +22,7 @@ from .config import Config, load_config
 from .errors import (
     ApiError,
     AuthenticationError,
+    NoAnswerError,
     TransportError,
     UnexpectedResponseError,
 )
@@ -62,7 +64,12 @@ class Client:
 
     def apply(self, change: Change) -> JsonObject:
         """Send a change to the API."""
-        return self.request(change.method, change.path, change.params, change.body)
+        try:
+            return self.request(change.method, change.path, change.params, change.body)
+        except NoAnswerError as e:
+            raise NoAnswerError(
+                f"{e}; the change may have been made, so check that before you try again"
+            ) from e
 
     def request(
         self,
@@ -152,8 +159,8 @@ class Client:
         path = self.config.cache_dir / name
         try:
             cached = as_object(json.loads(path.read_text(encoding="utf-8")))
-        except (FileNotFoundError, ValueError, UnexpectedResponseError):
-            return None  # absent or damaged: fetch again
+        except (OSError, ValueError, UnexpectedResponseError):
+            return None  # absent, unreadable or damaged: fetch again
         saved = cached.get("ts")
         if (
             not isinstance(saved, (int, float))
@@ -168,18 +175,21 @@ class Client:
         directory = self.config.cache_dir
         if directory is None:
             return
-        directory.mkdir(parents=True, exist_ok=True)
         cached = {
             "ts": time.time(),
             "user": self.config.username,
             "api": self.config.api_url,
             "value": value,
         }
-        # mkstemp creates the file with mode 600; replacing is atomic.
-        fd, temporary = tempfile.mkstemp(dir=directory)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(cached, f)
-        os.replace(temporary, directory / name)
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            # mkstemp creates the file with mode 600; replacing is atomic.
+            fd, temporary = tempfile.mkstemp(dir=directory)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(cached, f)
+            os.replace(temporary, directory / name)
+        except OSError as e:
+            log.warning("cannot write the cache in %s: %s", directory, e)
 
     def _send(
         self,
@@ -204,8 +214,10 @@ class Client:
         except urllib.error.HTTPError as e:
             with e:
                 status, raw = e.code, e.read()
-        except OSError as e:
-            raise TransportError(f"cannot reach {self.config.api_url}: {e}") from e
+        except urllib.error.URLError as e:  # before or while sending
+            raise TransportError(f"cannot reach {self.config.api_url}: {e.reason}") from e
+        except (OSError, HTTPException) as e:  # while waiting for the answer
+            raise NoAnswerError(f"no answer from {self.config.api_url}: {e!r}") from e
         try:
             return status, as_object(json.loads(raw)) if raw else {}
         except ValueError as e:

@@ -17,6 +17,10 @@ class TransportError(OpenproviderError):
     """The API could not be reached."""
 
 
+class NoAnswerError(TransportError):
+    """The request was sent, but no answer came back. A change may have been made."""
+
+
 class UnexpectedResponseError(OpenproviderError):
     """The API answered with something that does not match its specification."""
 

@@ -6,9 +6,11 @@ from conftest import FakeApi, tld
 from openprovider import (
     ApiError,
     AuthenticationError,
+    Change,
     Client,
     Config,
     ConfigError,
+    NoAnswerError,
     TransportError,
     load_config,
 )
@@ -63,3 +65,17 @@ def test_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config = load_config(path)
     assert (config.username, config.password) == ("env", "p=w")
     assert "p=w" not in repr(config)
+
+
+def test_change_without_an_answer(api: FakeApi, client: Client) -> None:
+    api.hang_up = True
+    with pytest.raises(NoAnswerError, match="may have been made"):
+        client.apply(Change("POST", "domains/7/renew", {"period": 1}))
+    assert len(api.writes) == 1
+
+
+def test_unusable_cache_is_no_problem(api: FakeApi, tmp_path: Path) -> None:
+    path = tmp_path / "a-file"
+    path.touch()
+    Client(Config("user", "secret", api_url=api.url, cache_dir=path)).login()
+    assert api.logins == 1

@@ -16,6 +16,7 @@ TRADEMARK = Specification("trademark", "", False, {})
         ({"legal_type": "CCO"}, []),
         ({"legal_type": "CCO", "trademark": "anything"}, []),
         ({}, ["legal_type is required"]),
+        ({"legal_type": ""}, ["legal_type is required"]),
         ({"legal_type": "XXX"}, ["legal_type must be one of CCO, CCT"]),
     ],
 )

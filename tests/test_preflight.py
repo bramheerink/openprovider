@@ -38,7 +38,9 @@ def test_registration_that_would_work(api: FakeApi, client: Client) -> None:
         "availability",
         "renewal",
         "cost",
+        "premium",
         "extra data",
+        "owner's extra data",
         "contract",
         "contact XX1",
     ]
@@ -127,3 +129,51 @@ def test_extension_without_contract(api: FakeApi, client: Client) -> None:
     api.objects["/resellers/settings"] = {"signed_contracts": [{"type": "bb", "is_signed": False}]}
     checks = preflight.registration(client, "s2s.aa", Settings(owner="XX1"))
     assert preflight.Check("contract", True, "none listed for .aa") in checks
+
+
+def test_nameserver_group_must_exist(api: FakeApi, client: Client) -> None:
+    api.lists["/dns/nameservers/groups"] = [{"ns_group": "mine"}]
+    for name, expected in (("mine", []), ("other", ["nameserver group other: does not exist"])):
+        settings = Settings(owner="XX1", ns_group=name, additional_data={"legal_type": "CCT"})
+        assert failures(preflight.registration(client, "s2s.aa", settings)) == expected
+
+
+def test_owner_must_have_what_the_extension_asks_for(api: FakeApi, client: Client) -> None:
+    api.owner_data = [{"name": "user_type", "required": True}, {"name": "note"}]
+    settings = Settings(owner="XX1", additional_data={"legal_type": "CCT"})
+    assert failures(preflight.registration(client, "s2s.aa", settings)) == [
+        "owner's extra data: missing on the contact: user_type"
+    ]
+    api.objects["/customers/XX1"] = {
+        "extension_additional_data": [{"name": "aa", "data": {"user_type": "2"}}]
+    }
+    assert failures(preflight.registration(client, "s2s.aa", settings)) == []
+
+
+@pytest.mark.parametrize(
+    ("fee", "expected"),
+    [
+        (None, ["premium: 5.00 EUR must be accepted explicitly"]),
+        (Decimal(4), ["premium: 5.00 EUR must be accepted explicitly"]),
+        (Decimal("5.00"), []),
+    ],
+)
+def test_premium_price_must_be_accepted(
+    api: FakeApi, client: Client, fee: Decimal | None, expected: list[str]
+) -> None:
+    api.premium = {"s2s.aa"}
+    extra = {"legal_type": "CCT"}
+    settings = Settings(owner="XX1", accept_premium_fee=fee, additional_data=extra)
+    assert failures(preflight.registration(client, "s2s.aa", settings)) == expected
+
+
+def test_trade_needs_a_domain_in_the_account(api: FakeApi, client: Client) -> None:
+    api.lists["/domains"] = []
+    checks = preflight.trade(client, "s2s.aa", Settings(owner="XX1"))
+    assert failures(checks) == ["account: not in this account"]
+
+
+def test_unknown_balance_does_not_stop_a_purchase(api: FakeApi, client: Client) -> None:
+    api.objects["/resellers"] = {}
+    [check] = preflight.renewal(client, "s2s.aa")
+    assert (check.ok, check.detail) == (True, "8.00 EUR; balance unknown")

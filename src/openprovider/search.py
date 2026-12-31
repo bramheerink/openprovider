@@ -89,9 +89,11 @@ def search(
     be a day old unless refresh is set; availability and first-year prices are live.
     """
     names = list(dict.fromkeys(n for p in patterns for n in expand(p, max_checks)))
-    tlds = {
-        t.name: t for t in select_tlds(list_tlds(client, criteria.tlds, refresh=refresh), criteria)
-    }
+    listed = list_tlds(client, criteria.tlds, refresh=refresh)
+    unknown = set(criteria.tlds) - {t.name for t in listed}
+    if unknown:
+        raise InvalidInputError(f"Openprovider does not sell: {', '.join(sorted(unknown))}")
+    tlds = {t.name: t for t in select_tlds(listed, criteria)}
     count = len(names) * len(tlds)
     if count > max_checks:
         raise TooManyChecksError(

@@ -109,11 +109,11 @@ WRITES = [
     Write("transfer-approve example.com", "POST", f"{DOMAIN}/transfer/approve", {"approve": 1}),
     Write("transfer-email example.com", "POST", f"{DOMAIN}/transfer/send-foa1", {}),
     Write(
-        "trade example.aa --owner XX1 --ns-group mine",
+        "trade example.com --owner XX1 --ns-group mine",
         "POST",
         "/domains/trade",
         {
-            "domain": {"name": "example", "extension": "aa"},
+            "domain": {"name": "example", "extension": "com"},
             **OWNER,
             "autorenew": "default",
             "ns_group": "mine",
@@ -261,7 +261,7 @@ def account(api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fa
             {"domain": "example.com", "status": "verified", "email": "ann@example.com"}
         ],
         "/dns/zones": [{"name": "example.com", "type": "master"}],
-        "/dns/nameservers/groups": [{"ns_group": "my-group"}],
+        "/dns/nameservers/groups": [{"ns_group": "my-group"}, {"ns_group": "mine"}],
     }
     api.objects = {
         "/tlds/aa": api.tlds[0],
@@ -288,7 +288,6 @@ def account(api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fa
                 "options": [{"value": "CCT", "description": "Canadian citizen"}],
             }
         ],
-        "/domains/additional-data/customers": [],
     }
     return api
 

@@ -38,7 +38,9 @@ class FakeApi:
     writes: list[tuple[str, str, object]] = field(default_factory=list)
     lists: dict[str, list[dict[str, object]]] = field(default_factory=dict)
     objects: dict[str, object] = field(default_factory=dict)
+    owner_data: list[dict[str, object]] = field(default_factory=list)
     page_limit: int = 500
+    hang_up: bool = False
 
     def handle(
         self, method: str, path: str, query: dict[str, list[str]], body: object, token: str
@@ -56,6 +58,8 @@ class FakeApi:
             return self.check(body["domains"])
         if method != "GET":
             self.writes.append((method, path, body))
+            if self.hang_up:
+                raise ConnectionResetError
             return 200, {"code": 0, "data": {"success": True}}
         if path == "/tlds":
             only = query.get("extensions")
@@ -65,11 +69,18 @@ class FakeApi:
             key = "renew_price" if query["operation"] == ["renew"] else "reseller_price"
             assert isinstance(found["prices"], dict)
             amount = found["prices"][key]["reseller"]["price"] * int(query["period"][0])
-            return 200, {"code": 0, "data": {"price": price(amount)}}
+            name = f"{query['domain.name'][0]}.{query['domain.extension'][0]}"
+            is_premium = name in self.premium
+            return 200, {
+                "code": 0,
+                "data": {"price": price(amount), "is_premium": is_premium},
+            }
         if path == "/dns/zones/example.com/records":
             return self.page(self.records, query)
         if path in self.lists:
             return self.page(self.lists[path], query)
+        if path == "/domains/additional-data/customers":
+            return 200, {"code": 0, "data": self.owner_data}
         if path in self.objects:
             return 200, {"code": 0, "data": self.objects[path]}
         return 404, {"code": 1, "desc": "no such path"}
@@ -107,13 +118,17 @@ def api() -> Iterator[FakeApi]:
         def respond(self) -> None:
             url = urlsplit(self.path)
             raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-            status, response = fake.handle(
-                self.command,
-                url.path,
-                parse_qs(url.query),
-                json.loads(raw) if raw else None,
-                self.headers.get("Authorization") or "",
-            )
+            try:
+                status, response = fake.handle(
+                    self.command,
+                    url.path,
+                    parse_qs(url.query),
+                    json.loads(raw) if raw else None,
+                    self.headers.get("Authorization") or "",
+                )
+            except ConnectionResetError:
+                self.close_connection = True
+                return
             data = json.dumps(response).encode()
             self.send_response(status)
             self.send_header("Content-Length", str(len(data)))

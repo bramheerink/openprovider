@@ -50,8 +50,8 @@ def problems(requirements: Sequence[Specification], data: Mapping[str, str]) -> 
     known = {r.name for r in requirements} | DomainAdditionalData.__annotations__.keys()
     result = [f"{name} is not a field of the API" for name in data if name not in known]
     for r in requirements:
-        value = data.get(r.name)
-        if value is None:
+        value = data.get(r.name, "")
+        if not value.strip():
             if r.required:
                 result.append(f"{r.name} is required")
         elif r.options and value not in r.options:

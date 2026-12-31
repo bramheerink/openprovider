@@ -47,6 +47,7 @@ Results are filtered and sorted on the **renewal** price, so a 0.99 first year
 that renews at 30 does not show up. Extensions are filtered on price before
 availability is checked. Premium names are left out unless you pass
 `--premium`; their renewal price is shown as unknown, `op price` looks it up.
+To register one, agree to its price with `op register ... --accept-premium 250`.
 
 `op register` shows the live renewal price of that exact name before asking. With
 `--max-renew` it refuses when renewal costs more.
@@ -192,6 +193,9 @@ a `ValueError`) for what cannot be right: names, handles, nameservers, periods, 
 addresses, and DNS values that do not fit their type. Rules that differ per registry are
 left to Openprovider. The functions in `openprovider.api` send what you give them; their
 types are for your type checker.
+
+`NoAnswerError` means that a request was sent but no answer came back. The change may
+have been made, so look before you try again: a second renewal costs money.
 
 ## Development
 

@@ -7,7 +7,7 @@ from decimal import Decimal
 from functools import partial
 
 from . import additional_data, api, contracts, dns, domains, tlds
-from ._json import JsonObject, get_str
+from ._json import JsonObject, get_object, get_objects, get_str
 from .client import MAX_PARALLEL_REQUESTS, Client
 from .errors import ApiError, NotFoundError, UnexpectedResponseError
 from .money import Price
@@ -27,7 +27,8 @@ class Cost:
     price: Price
     vat_percentage: Decimal
     """As set for the account; 0 when VAT does not apply or is reverse-charged."""
-    balance: Decimal
+    balance: Decimal | None
+    """None when the API does not tell."""
     is_premium: bool
 
     @property
@@ -36,26 +37,27 @@ class Cost:
 
     @property
     def is_affordable(self) -> bool:
-        return self.total.amount <= self.balance
+        return self.balance is None or self.total.amount <= self.balance
 
     def __str__(self) -> str:
         premium = " (premium name)" if self.is_premium else ""
         vat = f" excluding VAT, {self.total} including {self.vat_percentage}%"
+        text = f"{self.price}{premium}{vat if self.vat_percentage else ''}; "
+        if self.balance is None:
+            return text + "balance unknown"
         after = self.balance - self.total.amount
-        return (
-            f"{self.price}{premium}{vat if self.vat_percentage else ''}; "
-            f"balance {self.balance:.2f}, {after:.2f} afterwards"
-        )
+        return text + f"balance {self.balance:.2f}, {after:.2f} afterwards"
 
 
 def get_cost(client: Client, domain: str, operation: str, years: int = 1) -> Cost:
     """operation is "create", "renew", "transfer", "trade" or "restore"."""
     price, is_premium = domains.get_price(client, domain, operation, years)
     account = api.resellers.get_reseller(client)
+    balance = get_str(account, "balance")
     return Cost(
         price=price,
         vat_percentage=Decimal(get_str(account, "vatperc") or "0"),
-        balance=Decimal(get_str(account, "balance") or "0"),
+        balance=Decimal(balance) if balance else None,
         is_premium=is_premium,
     )
 
@@ -78,6 +80,7 @@ def registration(
         available,
         lambda: _renewal(client, domain, max_renew),
         lambda: _cost(client, domain, "create", years),
+        lambda: _premium(client, domain, "create", settings),
         *_settings(client, domain, "create", settings),
     )
 
@@ -100,13 +103,22 @@ def transfer(
         lambda: _elsewhere(client, domain),
         lambda: _renewal(client, domain, max_renew),
         lambda: _cost(client, domain, "transfer"),
+        lambda: _premium(client, domain, "transfer", settings),
         *_settings(client, domain, "transfer", settings),
     )
 
 
 def trade(client: Client, domain: str, settings: domains.Settings) -> list[Check]:
+    """Is the domain in this account, affordable to trade, and are the settings in order?"""
+
+    def owned() -> Check:
+        elsewhere = _elsewhere(client, domain).ok
+        return Check("account", not elsewhere, f"{'not ' if elsewhere else ''}in this account")
+
     return _run(
+        owned,
         lambda: _cost(client, domain, "trade"),
+        *_group(client, settings),
         *_contacts(client, settings.handles),
     )
 
@@ -169,6 +181,28 @@ def _cost(client: Client, domain: str, operation: str, years: int = 1) -> Check:
     return Check("cost", cost.is_affordable, str(cost))
 
 
+def _premium(client: Client, domain: str, operation: str, settings: domains.Settings) -> Check:
+    price, is_premium = domains.get_price(client, domain, operation)
+    accepted = settings.accept_premium_fee
+    if not is_premium:
+        ok = accepted is None
+        return Check("premium", ok, "no" if ok else "not a premium name, so there is no fee")
+    ok = accepted == price.amount
+    return Check("premium", ok, f"{price} {'accepted' if ok else 'must be accepted explicitly'}")
+
+
+def _group(client: Client, settings: domains.Settings) -> list[Callable[[], Check]]:
+    name = settings.ns_group
+    if name is None:
+        return []
+
+    def exists() -> Check:
+        found = any(get_str(g, "ns_group") == name for g in dns.list_groups(client))
+        return Check(f"nameserver group {name}", found, "found" if found else "does not exist")
+
+    return [exists]
+
+
 def _settings(
     client: Client, domain: str, operation: str, settings: domains.Settings
 ) -> list[Callable[[], Check]]:
@@ -177,6 +211,21 @@ def _settings(
         wanted = additional_data.get_additional_data(client, extension, operation)
         problems = additional_data.problems(wanted, settings.additional_data)
         return Check("extra data", not problems, "; ".join(problems) or "complete")
+
+    def owner_complete() -> Check:
+        extension = domains.parse_domain(domain).extension
+        wanted = additional_data.get_customer_additional_data(client, extension)
+        required = [r.name for r in wanted if r.required]
+        if not required:
+            return Check("owner's extra data", True, "complete")
+        contact = api.customers.get_customer(client, settings.owner, with_additional_data=True)
+        data = get_object(contact, "additional_data")
+        for extra in get_objects(contact, "extension_additional_data"):
+            if get_str(extra, "name").lstrip(".") == extension:
+                data |= get_object(extra, "data")
+        missing = [name for name in required if not get_str(data, name).strip()]
+        detail = f"missing on the contact: {', '.join(missing)}" if missing else "complete"
+        return Check("owner's extra data", not missing, detail)
 
     def contract() -> Check:
         extension = domains.parse_domain(domain).extension
@@ -191,7 +240,13 @@ def _settings(
         allowed = tlds.get_tld(client, extension).get("is_private_whois_allowed") is True
         return Check("private WHOIS", allowed, "possible" if allowed else f"not for .{extension}")
 
-    checks = [complete, contract, *_contacts(client, settings.handles)]
+    checks = [
+        complete,
+        owner_complete,
+        contract,
+        *_group(client, settings),
+        *_contacts(client, settings.handles),
+    ]
     return [*checks, private_whois] if settings.private_whois else checks
 
 

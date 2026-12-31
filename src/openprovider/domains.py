@@ -3,6 +3,7 @@
 from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from decimal import Decimal
 from itertools import batched
 from typing import Final
 
@@ -266,6 +267,8 @@ class Settings:
     nameservers: Sequence[str] = ()
     ns_group: str | None = None
     additional_data: Mapping[str, str] = field(default_factory=dict)
+    accept_premium_fee: Decimal | None = None
+    """For a premium name: the price you agree to pay, excluding VAT."""
     private_whois: bool = False
     """Hide the contacts from WHOIS; not every extension allows it."""
 
@@ -302,6 +305,8 @@ class Settings:
             body["additional_data"] = dict(self.additional_data)
         if self.ns_group:
             body["ns_group"] = self.ns_group
+        if self.accept_premium_fee is not None:
+            body["accept_premium_fee"] = float(self.accept_premium_fee)
         if self.nameservers:
             body["name_servers"] = _nameservers(self.nameservers)
         return body
@@ -328,6 +333,8 @@ def transfer_domain(domain: str, settings: Settings, auth_code: str) -> Change:
 
 def trade_domain(domain: str, settings: Settings, auth_code: str | None = None) -> Change:
     """Change the owner of a domain, for extensions where the registry must do that."""
+    if settings.accept_premium_fee is not None:
+        raise InvalidInputError("a change of owner has no premium fee")
     body = {"domain": parse_domain(domain).as_json(), **settings.as_json()}
     if auth_code is not None:
         body["auth_code"] = _validate.text(auth_code, "auth code")

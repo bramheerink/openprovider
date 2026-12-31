@@ -65,7 +65,8 @@ def confirm(args: argparse.Namespace, change: Change) -> bool:
         return True
     if not sys.stdin.isatty():
         raise ValueError("refusing to change without a terminal; pass -y")
-    return input("Apply? [y/N] ").strip().lower() in YES
+    print("Apply? [y/N] ", end="", file=sys.stderr, flush=True)
+    return sys.stdin.readline().strip().lower() in YES  # empty at Ctrl-D: no
 
 
 def require(checks: Sequence[preflight.Check]) -> None:
@@ -77,9 +78,7 @@ def require(checks: Sequence[preflight.Check]) -> None:
         raise ValueError(f"nothing sent, failed: {', '.join(failed)}")
 
 
-def run_change(
-    client: Client, args: argparse.Namespace, change: Change, cost: str | None = NO_COST
-) -> None:
+def run_change(client: Client, args: argparse.Namespace, change: Change, cost: str | None) -> None:
     """Send a change after asking. cost is None when the checks already showed it."""
     if cost:
         print(f"{'':7} cost: {cost}", file=sys.stderr)
@@ -175,7 +174,7 @@ def details(args: argparse.Namespace) -> customers.Details:
 
 def cmd_contact_add(client: Client, args: argparse.Namespace) -> None:
     change = customers.create_customer(args.first_name, args.last_name, details(args), args.company)
-    run_change(client, args, change)
+    run_change(client, args, change, NO_COST)
 
 
 def cmd_contact_set(client: Client, args: argparse.Namespace) -> None:
@@ -186,13 +185,14 @@ def cmd_contact_set(client: Client, args: argparse.Namespace) -> None:
         client,
         args,
         customers.update_customer(customers.get_customer(client, args.handle), changed),
+        NO_COST,
     )
 
 
 def cmd_contact_rm(client: Client, args: argparse.Namespace) -> None:
     contact = customers.get_customer(client, args.handle)
     print(f"{contact.handle}: {contact.company or contact.name}", file=sys.stderr)
-    run_change(client, args, customers.delete_customer(contact))
+    run_change(client, args, customers.delete_customer(contact), NO_COST)
 
 
 def cmd_verifications(client: Client, args: argparse.Namespace) -> None:
@@ -204,7 +204,7 @@ def cmd_verifications(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_verify_email(client: Client, args: argparse.Namespace) -> None:
-    run_change(client, args, customers.restart_email_verification(args.email))
+    run_change(client, args, customers.restart_email_verification(args.email), NO_COST)
 
 
 # ---------------------------------------------------------------- domains
@@ -229,7 +229,7 @@ def cmd_domain(client: Client, args: argparse.Namespace) -> None:
 def cmd_ns(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
     if args.nameservers:
-        return run_change(client, args, domains.set_nameservers(domain, args.nameservers))
+        return run_change(client, args, domains.set_nameservers(domain, args.nameservers), NO_COST)
     nameservers = get_objects(domain.raw, "name_servers")
     if args.json:
         return show_json(nameservers)
@@ -243,12 +243,17 @@ def cmd_set(client: Client, args: argparse.Namespace) -> None:
         name: operations.parse_value(function, name, text)
         for name, text in operations.split_values(args.fields).items()
     }
-    run_change(client, args, domains.update_domain(domains.get_domain(client, args.domain), values))
+    run_change(
+        client,
+        args,
+        domains.update_domain(domains.get_domain(client, args.domain), values),
+        UNKNOWN_COST,
+    )
 
 
 def cmd_autorenew(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
-    run_change(client, args, domains.set_autorenew(domain, args.value))
+    run_change(client, args, domains.set_autorenew(domain, args.value), NO_COST)
 
 
 def cmd_privacy(client: Client, args: argparse.Namespace) -> None:
@@ -273,7 +278,7 @@ def cmd_privacy(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_lock(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
-    run_change(client, args, domains.set_lock(domain, args.value == "on"))
+    run_change(client, args, domains.set_lock(domain, args.value == "on"), NO_COST)
 
 
 def cmd_renew(client: Client, args: argparse.Namespace) -> None:
@@ -286,7 +291,7 @@ def cmd_delete(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
     print(f"{domain.name}: paid until {domain.expires}", file=sys.stderr)
     change = domains.delete_domain(domain, skip_quarantine=args.skip_quarantine, force=args.force)
-    run_change(client, args, change)
+    run_change(client, args, change, NO_COST)
 
 
 def cmd_restore(client: Client, args: argparse.Namespace) -> None:
@@ -298,19 +303,23 @@ def cmd_restore(client: Client, args: argparse.Namespace) -> None:
 def cmd_retry(client: Client, args: argparse.Namespace) -> None:
     domain = domains.get_domain(client, args.domain)
     auth_code = None if args.auth_code is None else read_auth_code(args.auth_code)
-    run_change(client, args, domains.try_again_last_operation(domain, auth_code))
+    run_change(client, args, domains.try_again_last_operation(domain, auth_code), UNKNOWN_COST)
 
 
 def cmd_authcode(client: Client, args: argparse.Namespace) -> None:
     if args.reset:
         domain = domains.get_domain(client, args.domain)
-        run_change(client, args, domains.reset_auth_code(domain))
+        run_change(client, args, domains.reset_auth_code(domain), NO_COST)
     else:
         show_json(domains.get_auth_code(client, args.domain))
 
 
 def cmd_check(client: Client, args: argparse.Namespace) -> None:
-    rows = domains.check_domain(client, [domains.parse_domain(d) for d in words(args.domains)])
+    wanted = [domains.parse_domain(d) for d in words(args.domains)]
+    rows = domains.check_domain(client, wanted)
+    unanswered = set(wanted) - {a.name for a in rows}
+    for name in sorted(unanswered, key=str):
+        print(f"no answer about {name}", file=sys.stderr)
     if args.json:
         return show_json(
             [
@@ -427,6 +436,7 @@ def settings(args: argparse.Namespace) -> domains.Settings:
         nameservers=args.ns,
         ns_group=args.ns_group,
         private_whois=args.privacy,
+        accept_premium_fee=args.accept_premium,
         additional_data=operations.split_values(args.data),
     )
 
@@ -460,11 +470,13 @@ def cmd_transfer(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_transfer_approve(client: Client, args: argparse.Namespace) -> None:
-    run_change(client, args, domains.approve_transfer(domains.get_domain(client, args.domain)))
+    run_change(
+        client, args, domains.approve_transfer(domains.get_domain(client, args.domain)), NO_COST
+    )
 
 
 def cmd_transfer_email(client: Client, args: argparse.Namespace) -> None:
-    run_change(client, args, domains.send_foa1(domains.get_domain(client, args.domain)))
+    run_change(client, args, domains.send_foa1(domains.get_domain(client, args.domain)), NO_COST)
 
 
 def cmd_trade(client: Client, args: argparse.Namespace) -> None:
@@ -512,7 +524,7 @@ def cmd_dns(client: Client, args: argparse.Namespace) -> None:
 def cmd_dns_add(client: Client, args: argparse.Namespace) -> None:
     record = dns.make_record(args.zone, args.type, args.name, args.value, args.ttl, args.prio)
     require(preflight.new_record(client, args.zone, record))
-    run_change(client, args, dns.add_records(args.zone, [record]))
+    run_change(client, args, dns.add_records(args.zone, [record]), NO_COST)
 
 
 def cmd_dns_rm(client: Client, args: argparse.Namespace) -> None:
@@ -521,7 +533,7 @@ def cmd_dns_rm(client: Client, args: argparse.Namespace) -> None:
         for r in found:
             print("  ", dns.removal(r, args.zone), file=sys.stderr)
         raise ValueError(f"{len(found)} records match; give the value or pass --all")
-    run_change(client, args, dns.remove_records(args.zone, found))
+    run_change(client, args, dns.remove_records(args.zone, found), NO_COST)
 
 
 def cmd_dns_set(client: Client, args: argparse.Namespace) -> None:
@@ -533,12 +545,12 @@ def cmd_dns_set(client: Client, args: argparse.Namespace) -> None:
     if dns.difference(args.zone, old, new) == ([], []):
         print("nothing to change", file=sys.stderr)
         return
-    run_change(client, args, dns.replace_records(args.zone, old, new))
+    run_change(client, args, dns.replace_records(args.zone, old, new), NO_COST)
 
 
 def cmd_zone_create(client: Client, args: argparse.Namespace) -> None:
     require(preflight.new_zone(client, args.zone))
-    run_change(client, args, dns.create_zone(args.zone, args.template))
+    run_change(client, args, dns.create_zone(args.zone, args.template), NO_COST)
 
 
 def cmd_nsgroups(client: Client, args: argparse.Namespace) -> None:
@@ -551,21 +563,21 @@ def cmd_nsgroups(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_nsgroup_add(client: Client, args: argparse.Namespace) -> None:
-    run_change(client, args, dns.create_group(args.name, args.nameservers))
+    run_change(client, args, dns.create_group(args.name, args.nameservers), NO_COST)
 
 
 def cmd_nsgroup_set(client: Client, args: argparse.Namespace) -> None:
-    run_change(client, args, dns.update_group(args.name, args.nameservers))
+    run_change(client, args, dns.update_group(args.name, args.nameservers), NO_COST)
 
 
 def cmd_nsgroup_rm(client: Client, args: argparse.Namespace) -> None:
-    run_change(client, args, dns.delete_group(args.name))
+    run_change(client, args, dns.delete_group(args.name), NO_COST)
 
 
 def cmd_zone_rm(client: Client, args: argparse.Namespace) -> None:
     count = len(dns.list_zone_records(client, args.zone))
     print(f"{dns.zone_name(args.zone)}: {count} records will be lost", file=sys.stderr)
-    run_change(client, args, dns.delete_zone(args.zone))
+    run_change(client, args, dns.delete_zone(args.zone), NO_COST)
 
 
 # ---------------------------------------------------------------- arguments
@@ -680,11 +692,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--period", type=int, default=1, help="years")
     add_max_renew(p)
     add_settings(p)
+    add_accept_premium(p)
     p = command("transfer", cmd_transfer, "move a domain from another registrar to this account")
     p.add_argument("domain")
     p.add_argument("--auth-code", help="asked for when left out; - reads it from stdin")
     add_max_renew(p)
     add_settings(p)
+    add_accept_premium(p)
     p = command("transfer-approve", cmd_transfer_approve, "approve a pending transfer")
     p.add_argument("domain")
     p = command("transfer-email", cmd_transfer_email, "send the confirmation email (FOA1) again")
@@ -826,7 +840,17 @@ def add_max_renew(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--max-renew", type=amount, help="refuse when renewal costs more a year")
 
 
+def add_accept_premium(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--accept-premium",
+        type=amount,
+        metavar="AMOUNT",
+        help="for a premium name: the exact price you agree to, excluding VAT",
+    )
+
+
 def add_settings(parser: argparse.ArgumentParser) -> None:
+    parser.set_defaults(accept_premium=None)
     parser.add_argument("--owner", required=True, help="contact handle")
     parser.add_argument("--admin", help="contact handle (default: the owner)")
     parser.add_argument("--tech", help="contact handle (default: the owner)")
