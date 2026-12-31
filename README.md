@@ -166,7 +166,10 @@ Some registries are slow or do not answer. `search` then shows what it did find 
 the rest on standard error; `check` gives those the status `unknown`. You decide how long to
 wait for each name: `--timeout 15` skips those without an answer after 15 seconds. The
 default is 60. Quite a few registries need 10 to 13 seconds, so a lower limit misses some.
-Names are checked 24 at a time, so many slow ones take longer in total.
+Names of one extension are checked 15 per request, with 24 requests at a time. When a
+group gets no answer, its names are asked again one by one, with the same limit.
+
+In a terminal, `search` counts the checks and shows each free name as soon as it is found.
 
 ```sh
 openprovider domains --json > domains.json                     # everything about all domains
@@ -216,7 +219,8 @@ client.apply(api.customers.update_customer("XX123456-NL", vat="NL123456789B01"))
 
 Every function waits for its answer. To keep your application responsive, call it in
 another thread; one `Client` can be shared by all of them. `timeout` limits the wait per
-name:
+request. To follow a long search, pass `on_progress` to `search.search` or `on_result` to
+`domains.check_domain`:
 
 ```python
 import asyncio

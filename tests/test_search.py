@@ -5,8 +5,8 @@ import pytest
 from conftest import FakeApi, tld
 
 from openprovider import Client, InvalidInputError, NoAnswerError, UnexpectedResponseError
-from openprovider.domains import check_domain, parse_domain
-from openprovider.search import Criteria, TooManyChecksError, expand, search
+from openprovider.domains import NAMES_PER_CHECK, Availability, check_domain, parse_domain
+from openprovider.search import Criteria, Progress, TooManyChecksError, expand, search
 from openprovider.tlds import list_tlds
 
 
@@ -54,6 +54,51 @@ def test_check_domain_keeps_order(api: FakeApi, client: Client) -> None:
     api.tlds = [tld("aa", 5, 5)]
     wanted = [parse_domain(f"n{i}.aa") for i in range(40)]
     assert [a.name for a in check_domain(client, wanted)] == wanted
+
+
+def test_names_of_one_extension_share_requests(
+    api: FakeApi, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.tlds = [tld("aa", 5, 5), tld("bb", 5, 5)]
+    api.unanswered = {"n3.aa"}
+    asked: list[list[str]] = []
+    right = api.check
+
+    def check(wanted: list[dict[str, str]]) -> tuple[int, dict[str, object]]:
+        asked.append([f"{d['name']}.{d['extension']}" for d in wanted])
+        return right(wanted)
+
+    monkeypatch.setattr(api, "check", check)
+    found = check_domain(
+        client, [parse_domain(f"n{i}.{t}") for i in range(NAMES_PER_CHECK) for t in ("aa", "bb")]
+    )
+    # The group with the bad name is asked again one by one; only that name stays unknown.
+    assert sorted({len(names) for names in asked}) == [1, NAMES_PER_CHECK]
+    assert all(len({name.partition(".")[2] for name in names}) == 1 for names in asked)
+    assert [str(a.name) for a in found if a.is_unknown] == ["n3.aa"]
+
+
+def test_progress(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    api.taken = {f"a{i}.aa" for i in range(9)}
+    seen: list[Progress] = []
+    offers = search(client, ["a#"], Criteria(), on_progress=seen.append)
+    assert [(p.checked, p.total) for p in seen] == [(i, 10) for i in range(11)]
+    assert [p.offer for p in seen if p.offer] == offers
+    assert [str(o.name) for o in offers] == ["a9.aa"]
+
+
+def test_no_new_checks_after_an_interrupt(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    seen: list[str] = []
+
+    def interrupt(answer: Availability) -> None:
+        seen.append(str(answer.name))
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        check_domain(client, [parse_domain(f"n{i}.aa") for i in range(40)], on_result=interrupt)
+    assert len(seen) == 1
 
 
 def test_one_name_without_answer(
