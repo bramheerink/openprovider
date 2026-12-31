@@ -166,8 +166,9 @@ Some registries are slow or do not answer. `search` then shows what it did find 
 the rest on standard error; `check` gives those the status `unknown`. You decide how long to
 wait for each name: `--timeout 15` skips those without an answer after 15 seconds. The
 default is 60. Quite a few registries need 10 to 13 seconds, so a lower limit misses some.
-Names of one extension are checked 15 per request, with 24 requests at a time. When a
-group gets no answer, its names are asked again one by one, with the same limit.
+Names of one extension are checked 15 per request, with at most 24 requests at a
+time. When a group gets no answer, its names are asked again one by one, with the same limit,
+unless Openprovider says that its limit on calls was reached.
 
 In a terminal, `search` counts the checks and shows each free name as soon as it is found.
 

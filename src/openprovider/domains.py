@@ -24,7 +24,8 @@ from .money import Price, parse_price
 
 # Some registries take a minute to answer, so a request only has names of one registry: a
 # slow one then only holds up itself.
-NAMES_PER_CHECK: Final = 15
+NAMES_PER_CHECK: Final = 15  # the most the API accepts
+CODE_CALLS_LIMIT: Final = 50
 MAX_PARALLEL_CHECKS: Final = 24
 STATUS_FREE: Final = "free"
 STATUS_REGISTERED: Final = "active"
@@ -162,8 +163,8 @@ def check_domain(
         data = client.request("POST", "domains/check", body=body, timeout=timeout)
         return _parse_availabilities(names, get_objects(data, "results"))
 
-    def check(groups: Iterable[Sequence[DomainName]]) -> list[DomainName]:
-        """Returns the names of groups without an answer."""
+    def check(groups: Sequence[Sequence[DomainName]]) -> list[DomainName]:
+        """Returns the names to ask about again, one by one."""
         failed: list[DomainName] = []
         pool = ThreadPoolExecutor(MAX_PARALLEL_CHECKS)
         try:
@@ -175,12 +176,13 @@ def check_domain(
                 except AuthenticationError:
                     raise
                 except (ApiError, TransportError, UnexpectedResponseError) as e:
-                    if len(names) > 1:
+                    if len(names) > 1 and not _is_calls_limit(e):
                         failed += names
                         continue
                     errors.append(e)
                     answers = [
-                        Availability(names[0], STATUS_UNKNOWN, str(e), None, is_premium=False)
+                        Availability(n, STATUS_UNKNOWN, str(e), None, is_premium=False)
+                        for n in names
                     ]
                 for answer in answers:
                     found[answer.name] = answer
@@ -193,10 +195,15 @@ def check_domain(
 
     client.ensure_login(timeout)
     # One bad name can spoil the answer for its group, so those are asked again one by one.
-    check([name] for name in check(_groups(wanted)))
-    if errors and len(errors) == len(wanted):
+    check([[name] for name in check(_groups(wanted))])
+    if errors and all(a.is_unknown for a in found.values()):
         raise errors[0]
     return [found[name] for name in wanted]
+
+
+def _is_calls_limit(error: OpenproviderError) -> bool:
+    """Whether the API asks to slow down; more requests would only make it worse."""
+    return isinstance(error, ApiError) and error.code == CODE_CALLS_LIMIT
 
 
 def _groups(names: Iterable[DomainName]) -> list[Sequence[DomainName]]:
