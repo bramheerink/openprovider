@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from decimal import Decimal
 
 import pytest
@@ -13,6 +14,7 @@ def account(api: FakeApi) -> None:
     api.objects = {
         "/customers/XX1": {"handle": "XX1", "company_name": "Example BV"},
         "/resellers": {"balance": 12.5, "vatperc": 21},
+        "/resellers/settings": {"signed_contracts": [{"type": "aa", "is_signed": True}]},
         "/domains/additional-data": [{"name": "legal_type", "required": True}],
     }
     api.lists = {"/dns/zones": [{"name": "example.com"}]}
@@ -37,6 +39,7 @@ def test_registration_that_would_work(api: FakeApi, client: Client) -> None:
         "renewal",
         "cost",
         "extra data",
+        "contract",
         "contact XX1",
     ]
     assert api.writes == []
@@ -108,3 +111,19 @@ def test_private_whois(api: FakeApi, client: Client, allowed: bool) -> None:
     settings = Settings(owner="XX1", private_whois=True, additional_data={"legal_type": "CCT"})
     expected = [] if allowed else ["private WHOIS: not for .aa"]
     assert failures(preflight.registration(client, "s2s.aa", settings)) == expected
+
+
+@pytest.mark.parametrize("check", [preflight.registration, preflight.transfer])
+def test_unsigned_contract(
+    api: FakeApi, client: Client, check: Callable[..., list[preflight.Check]]
+) -> None:
+    api.objects["/resellers/settings"] = {"signed_contracts": [{"type": "aa", "is_signed": False}]}
+    api.lists["/domains"] = []
+    checks = check(client, "s2s.aa", Settings(owner="XX1"))
+    assert "contract: sign the one for .aa on the website" in failures(checks)
+
+
+def test_extension_without_contract(api: FakeApi, client: Client) -> None:
+    api.objects["/resellers/settings"] = {"signed_contracts": [{"type": "bb", "is_signed": False}]}
+    checks = preflight.registration(client, "s2s.aa", Settings(owner="XX1"))
+    assert preflight.Check("contract", True, "none listed for .aa") in checks

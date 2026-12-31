@@ -47,6 +47,7 @@ EXAMPLES: Final = {
     "contact-rm": "op contact-rm XX123456-NL",
     "verifications": "op verifications",
     "verify-email": "op verify-email ann@example.com",
+    "contracts": "op contracts",
     "reseller": "op reseller",
     "login": "op login",
     "api": "op api customers.create_customer --template > owner.json",

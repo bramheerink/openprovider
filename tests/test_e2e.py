@@ -72,6 +72,7 @@ READS = [
     Read("contacts", "Example BV"),
     Read("contact XX1", '"handle": "XX1"'),
     Read("verifications", "example.com                         verified"),
+    Read("contracts", "signed 2026-01-02"),
     Read("reseller", '"balance": 12.5'),
     Read("login", "ok"),
     Read("api customers.get_customer handle=XX1", '"handle": "XX1"'),
@@ -268,6 +269,16 @@ def account(api: FakeApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fa
         f"{DOMAIN}/authcode": {"auth_code": "s3cret"},
         "/customers/XX1": customer,
         "/resellers": {"balance": 12.5},
+        "/resellers/settings": {
+            "signed_contracts": [
+                {
+                    "type": "aa",
+                    "title": ".aa",
+                    "is_signed": True,
+                    "sign_on_date": "2026-01-02 03:04",
+                }
+            ]
+        },
         "/domains/additional-data": [
             {
                 "name": "legal_type",

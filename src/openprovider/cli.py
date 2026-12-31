@@ -16,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 from importlib.metadata import PackageNotFoundError, version
 from typing import Final, NoReturn
 
-from . import additional_data, customers, dns, domains, operations, preflight, tlds
+from . import additional_data, contracts, customers, dns, domains, operations, preflight, tlds
 from ._json import JsonObject, as_object, get_objects, get_str
 from .cli_help import ARGUMENTS, EXAMPLES
 from .client import Change, Client
@@ -97,6 +97,15 @@ def cmd_login(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_reseller(client: Client, args: argparse.Namespace) -> None:
     show_json(client.get("resellers", {"with_statistics": True}))
+
+
+def cmd_contracts(client: Client, args: argparse.Namespace) -> None:
+    rows = contracts.list_contracts(client)
+    if args.json:
+        return show_json([asdict(c) for c in rows])
+    for c in rows:
+        state = f"signed {c.sign_on_date[:10]}" if c.is_signed else "not signed"
+        print(f"{c.type:30} {state:18} {c.title}")
 
 
 def cmd_raw(client: Client, args: argparse.Namespace) -> None:
@@ -764,6 +773,7 @@ def build_parser() -> argparse.ArgumentParser:
     command("verifications", cmd_verifications, "email verification status of domain owners")
     p = command("verify-email", cmd_verify_email, "send the verification email again")
     p.add_argument("email")
+    command("contracts", cmd_contracts, "list contracts and whether you signed them")
     command("reseller", cmd_reseller, "account details and balance")
     command("login", cmd_login, "log in and cache the token")
     p = command("api", cmd_api, "every operation of the API: op api ssl.list_orders status=ACT")

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from functools import partial
 
-from . import additional_data, api, dns, domains, tlds
+from . import additional_data, api, contracts, dns, domains, tlds
 from ._json import JsonObject, get_str
 from .client import MAX_PARALLEL_REQUESTS, Client
 from .errors import ApiError, NotFoundError, UnexpectedResponseError
@@ -68,11 +68,7 @@ def registration(
     years: int = 1,
     max_renew: Decimal | None = None,
 ) -> list[Check]:
-    """Is the domain free, affordable and complete, and do the contacts exist?
-
-    Openprovider can still refuse for reasons the API does not tell beforehand, such as
-    an unsigned contract.
-    """
+    """Is the domain free, affordable and complete, and are contacts and contract in order?"""
 
     def available() -> Check:
         found = _status(client, domain)
@@ -182,12 +178,20 @@ def _settings(
         problems = additional_data.problems(wanted, settings.additional_data)
         return Check("extra data", not problems, "; ".join(problems) or "complete")
 
+    def contract() -> Check:
+        extension = domains.parse_domain(domain).extension
+        found = next((c for c in contracts.list_contracts(client) if c.type == extension), None)
+        if found is None:
+            return Check("contract", True, f"none listed for .{extension}")
+        detail = "signed" if found.is_signed else f"sign the one for .{extension} on the website"
+        return Check("contract", found.is_signed, detail)
+
     def private_whois() -> Check:
         extension = domains.parse_domain(domain).extension
         allowed = tlds.get_tld(client, extension).get("is_private_whois_allowed") is True
         return Check("private WHOIS", allowed, "possible" if allowed else f"not for .{extension}")
 
-    checks = [complete, *_contacts(client, settings.handles)]
+    checks = [complete, contract, *_contacts(client, settings.handles)]
     return [*checks, private_whois] if settings.private_whois else checks
 
 

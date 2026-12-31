@@ -15,6 +15,7 @@ def environment(api: FakeApi, tmp_path: object, monkeypatch: pytest.MonkeyPatch)
     api.objects["/domains/additional-data"] = []
     api.objects["/customers/XX1"] = {"handle": "XX1"}
     api.objects["/resellers"] = {"balance": 100}
+    api.objects["/resellers/settings"] = {}
     api.lists["/dns/zones"] = [{"name": "example.com"}]
     api.records = [
         {"type": "TXT", "name": "example.com", "value": '"hello"', "ttl": 900, "prio": 0},

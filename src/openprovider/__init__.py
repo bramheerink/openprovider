@@ -6,7 +6,7 @@ which does nothing until you pass it to Client.apply().
 The other modules cover common tasks. The api package has every operation of the API.
 """
 
-from . import additional_data, api, customers, dns, domains, preflight, search, tlds
+from . import additional_data, api, contracts, customers, dns, domains, preflight, search, tlds
 from .client import Change, Client
 from .config import Config, load_config
 from .errors import (
@@ -34,6 +34,7 @@ __all__ = [
     "UnexpectedResponseError",
     "additional_data",
     "api",
+    "contracts",
     "customers",
     "dns",
     "domains",

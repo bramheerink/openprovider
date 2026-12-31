@@ -12,6 +12,7 @@ from openprovider import (
     Client,
     additional_data,
     api,
+    contracts,
     customers,
     dns,
     domains,
@@ -127,6 +128,7 @@ def test_list_and_object_results() -> None:
 # Functions for which the API has no operation of its own.
 HELPERS = {
     "additional_data.problems",
+    "contracts.list_contracts",
     "customers.parse_phone",
     "dns.add_records",
     "dns.find_records",
@@ -150,7 +152,7 @@ def test_functions_are_called_what_the_api_calls_them() -> None:
     operation_names = {name.partition(".")[2] for name in operations.all_operations()}
     own_names = {
         f"{module.__name__.rpartition('.')[2]}.{name}"
-        for module in (additional_data, customers, dns, domains, tlds)
+        for module in (additional_data, contracts, customers, dns, domains, tlds)
         for name, function in inspect.getmembers(module, inspect.isfunction)
         if function.__module__ == module.__name__
         and not name.startswith("_")

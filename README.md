@@ -128,8 +128,10 @@ POST domains
 The VAT rate is the one of your Openprovider account; without VAT it is left out.
 `op api` and `op raw` cannot know what an operation costs, and say so.
 
-Openprovider can still refuse for reasons its API does not tell beforehand, such
-as an extension whose contract you have not signed.
+Some extensions have a contract that you sign once, on the website of Openprovider. A dry
+run fails when it is not signed yet; `op contracts` lists them all.
+
+Openprovider can still refuse for reasons its API does not tell beforehand.
 
 ### In scripts
 
