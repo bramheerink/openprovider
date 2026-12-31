@@ -135,6 +135,13 @@ def add_find_commands(command: AddCommand) -> None:
         help="refuse searches that check more domains (default: %(default)s)",
     )
     add_timeout(p)
+    p.add_argument(
+        "--register",
+        action="store_true",
+        help="ask which free names to register; needs --owner, and the options below apply",
+    )
+    add_settings(p, is_owner_required=False)
+    add_privacy(p)
 
     p = command("check", find.cmd_check, "availability and registration price")
     p.add_argument("domains", nargs="+", help="domain names; - reads them from stdin")
@@ -343,8 +350,12 @@ def add_max_renew(parser: argparse.ArgumentParser) -> None:
 
 
 def add_new_domain_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--privacy", action="store_true", help="hide the contacts from WHOIS")
+    add_privacy(parser)
     add_accept_premium(parser)
+
+
+def add_privacy(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--privacy", action="store_true", help="hide the contacts from WHOIS")
 
 
 def add_accept_premium(parser: argparse.ArgumentParser) -> None:
@@ -356,9 +367,11 @@ def add_accept_premium(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def add_settings(parser: argparse.ArgumentParser, others: str = "the owner") -> None:
+def add_settings(
+    parser: argparse.ArgumentParser, others: str = "the owner", *, is_owner_required: bool = True
+) -> None:
     parser.set_defaults(privacy=False, accept_premium=None)
-    parser.add_argument("--owner", required=True, help="contact handle")
+    parser.add_argument("--owner", required=is_owner_required, help="contact handle")
     parser.add_argument("--admin", help=f"contact handle (default: {others})")
     parser.add_argument("--tech", help=f"contact handle (default: {others})")
     parser.add_argument("--billing", help=f"contact handle (default: {others})")

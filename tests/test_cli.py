@@ -297,14 +297,72 @@ def test_cost_that_cannot_be_known(
     assert "cost: unknown" in capsys.readouterr().err
 
 
-def test_end_of_input_means_no(
+THREE_TLDS = [tld("aa", 5, 8), tld("bb", 6, 9), tld("cc", 7, 10)]
+REGISTER = ["search", "s2s", "--register", "--owner", "XX1"]
+
+
+@pytest.mark.parametrize(
+    ("extensions", "typed", "registered"),
+    [
+        ("aa bb cc", "S2S.cc s2s.aa s2s.cc\ny\ny\n", ["cc", "aa"]),
+        ("aa bb cc", "s2s.cc s2s.aa\ny\nn\n", ["cc"]),
+        ("aa bb cc", "\n", []),
+        ("aa bb cc", "", []),
+        ("aa", "y\ny\n", ["aa"]),
+        ("aa", "y\nn\n", []),
+        ("aa", "\n", []),
+    ],
+)
+def test_register_what_search_finds(
+    api: FakeApi,
+    monkeypatch: pytest.MonkeyPatch,
+    extensions: str,
+    typed: str,
+    registered: list[str],
+) -> None:
+    api.tlds = list(THREE_TLDS)
+    type_in(monkeypatch, typed)
+    cli.main([*REGISTER, "--tld", *extensions.split()])
+    bodies = [body for _, path, body in api.writes if path == "/domains"]
+    assert [b["domain"]["extension"] for b in bodies if isinstance(b, dict)] == registered
+
+
+def test_search_registers_nothing_it_should_not(
     api: FakeApi, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    api.tlds = list(THREE_TLDS)
+    for typed, options, message in [
+        ("s2s.aa other.aa\ny\n", REGISTER, "not in the list"),
+        ("s2s.aa\n", ["-y", *REGISTER, "--premium"], "must be accepted explicitly"),
+        ("", REGISTER[:3], "--register needs --owner"),
+        ("", ["search", "s2s", "--owner", "XX1"], "add --register"),
+        ("", ["--json", *REGISTER], "no --json"),
+    ]:
+        api.premium = {"s2s.aa"} if "--premium" in options else set()
+        type_in(monkeypatch, typed)
+        with pytest.raises(SystemExit):
+            cli.main(options)
+        assert message in capsys.readouterr().err
+    type_in(monkeypatch, "s2s.aa\n")
+    cli.main(["-n", *REGISTER])
+    assert "dry run, nothing sent" in capsys.readouterr().err
+    assert api.writes == []
+
+
+def type_in(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
+    """Someone at a terminal who types this."""
+
     class Terminal(io.StringIO):
         def isatty(self) -> bool:
             return True
 
-    monkeypatch.setattr("sys.stdin", Terminal(""))
+    monkeypatch.setattr("sys.stdin", Terminal(text))
+
+
+def test_end_of_input_means_no(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    type_in(monkeypatch, "")
     cli.main(["nsgroup-rm", "mine"])
     captured = capsys.readouterr()
     assert "Apply?" in captured.err
@@ -357,3 +415,13 @@ def test_yes_does_not_renew_a_premium_name(
     assert api.writes == []
     cli.main(["-y", "renew", "s2s.aa", "--accept-premium", "8"])
     assert len(api.writes) == 1
+
+
+@pytest.mark.parametrize("patterns", [["a", "b"], ["??"]])
+def test_too_many_checks_names_the_option(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], patterns: list[str]
+) -> None:
+    api.tlds = [tld("aa", 1, 1)]
+    with pytest.raises(SystemExit):
+        cli.main(["search", *patterns, "--max-checks", "1"])
+    assert "or allow more with --max-checks" in capsys.readouterr().err
