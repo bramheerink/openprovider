@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -67,6 +68,8 @@ WRONG: dict[str, Callable[[], object]] = {
     "trade with private WHOIS": lambda: domains.trade_domain(
         DOMAIN, Settings(owner="XX1", private_whois=True)
     ),
+    "premium fee": lambda: Settings(owner="XX1", accept_premium_fee=Decimal("NaN")),
+    "negative premium fee": lambda: Settings(owner="XX1", accept_premium_fee=Decimal(-1)),
     "zone is a path": lambda: dns.delete_zone("../../domains/1"),
     "no records": lambda: dns.add_records("example.com", []),
     "A": lambda: dns.make_record("example.com", "A", "www", "2001:db8::1"),

@@ -4,6 +4,7 @@ import json
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -39,6 +40,8 @@ class FakeApi:
     owner_data: list[dict[str, object]] = field(default_factory=list)
     page_limit: int = 500
     hang_up: bool = False
+    broken_answer: tuple[int, bytes] | None = None
+    """HTTP status and body to answer everything with, except a login."""
     unanswered: set[str] = field(default_factory=set)
     slow: set[str] = field(default_factory=set)
     wake_up: threading.Event = field(default_factory=threading.Event)
@@ -134,7 +137,11 @@ def api() -> Iterator[FakeApi]:
                 self.close_connection = True
                 return
             data = json.dumps(response).encode()
+            if fake.broken_answer and url.path != "/auth/login":
+                status, data = fake.broken_answer
             self.send_response(status)
+            if status == HTTPStatus.FOUND:
+                self.send_header("Location", "/elsewhere")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)

@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,7 @@ from openprovider import (
     TransportError,
     load_config,
 )
+from openprovider.domains import check_domain, parse_domain
 
 
 def test_token_is_cached_privately_and_reused(api: FakeApi, client: Client) -> None:
@@ -84,3 +87,45 @@ def test_unusable_cache_is_no_problem(api: FakeApi, tmp_path: Path) -> None:
     path.touch()
     Client(Config("user", "secret", api_url=api.url, cache_dir=path)).login()
     assert api.logins == 1
+
+
+@pytest.mark.parametrize(
+    "answer", [(504, b"<html>"), (504, b'{"code": 1}'), (502, b""), (200, b"<html>"), (302, b"<p>")]
+)
+def test_change_with_an_unusable_answer(
+    api: FakeApi, client: Client, answer: tuple[int, bytes]
+) -> None:
+    api.broken_answer = answer
+    with pytest.raises(NoAnswerError, match="may have been made"):
+        client.apply(Change("POST", "domains/7/renew", {"period": 1}))
+    assert len(api.writes) == 1
+
+
+def test_no_answer_to_the_login_is_not_about_the_change(
+    api: FakeApi, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def hang_up(*args: object) -> tuple[int, dict[str, object]]:
+        raise ConnectionResetError
+
+    monkeypatch.setattr(api, "handle", hang_up)
+    with pytest.raises(TransportError, match="cannot log in") as e:
+        client.apply(Change("POST", "domains/7/renew", {"period": 1}))
+    assert not isinstance(e.value, NoAnswerError)
+
+
+def test_wrong_password_is_tried_once(api: FakeApi) -> None:
+    client = Client(Config("user", "wrong", api_url=api.url))
+    with pytest.raises(AuthenticationError):
+        check_domain(client, [parse_domain(f"n{i}.aa") for i in range(30)])
+    assert api.logins == 1
+
+
+def test_expired_token_and_wrong_password(api: FakeApi, tmp_path: Path) -> None:
+    client = Client(Config("user", "secret", api_url=api.url, cache_dir=tmp_path))
+    client.login()
+    api.valid_token = "token-2"
+    client.config = replace(client.config, password="wrong")
+    with ThreadPoolExecutor(8) as pool:
+        futures = [pool.submit(client.get, "resellers") for _ in range(8)]
+    assert all(isinstance(f.exception(), AuthenticationError) for f in futures)
+    assert api.logins < 5

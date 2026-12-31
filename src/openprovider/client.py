@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from http import HTTPStatus
-from http.client import HTTPException
+from http.client import HTTPException, HTTPResponse
 from typing import Final
 
 from . import _validate
@@ -22,6 +22,7 @@ from .errors import (
     ApiError,
     AuthenticationError,
     NoAnswerError,
+    OpenproviderError,
     TransportError,
     UnexpectedResponseError,
 )
@@ -31,6 +32,12 @@ TIMEOUT_SECONDS: Final = 60
 PAGE_SIZE: Final = 500
 MAX_PARALLEL_REQUESTS: Final = 8
 TOKEN_CACHE: Final = "token.json"
+# From a server in between: whether the API got the request, nobody knows.
+GATEWAY_ERRORS: Final = (
+    HTTPStatus.BAD_GATEWAY,
+    HTTPStatus.SERVICE_UNAVAILABLE,
+    HTTPStatus.GATEWAY_TIMEOUT,
+)
 # Sent with HTTP 500, not 401, when the token is missing or no longer valid.
 CODE_NOT_AUTHENTICATED: Final = 196
 
@@ -50,6 +57,18 @@ class Change:
         _validate.api_path(self.path)
 
 
+class _AnyStatus(urllib.request.HTTPErrorProcessor):
+    """Return every answer as it is. A redirect is not followed: that would turn a change
+    into a GET, which then looks like a success."""
+
+    def http_response(
+        self, request: urllib.request.Request, response: HTTPResponse
+    ) -> HTTPResponse:
+        return response
+
+    https_response = http_response
+
+
 class Client:
     """Connection to the Openprovider API. Safe to share between threads."""
 
@@ -57,6 +76,9 @@ class Client:
         self.config = config or load_config()
         self._token: str | None = None
         self._lock = threading.Lock()
+        self._failed_logins = 0
+        self._login_error: OpenproviderError | None = None
+        self._opener = urllib.request.build_opener(_AnyStatus)
 
     def get(self, path: str, params: Mapping[str, object] | None = None) -> JsonObject:
         return self.request("GET", path, params)
@@ -65,7 +87,7 @@ class Client:
         """Send a change to the API."""
         try:
             return self.request(change.method, change.path, change.params, change.body)
-        except NoAnswerError as e:
+        except (NoAnswerError, UnexpectedResponseError) as e:
             raise NoAnswerError(
                 f"{e}; the change may have been made, so check that before you try again"
             ) from e
@@ -104,7 +126,7 @@ class Client:
             token = self._get_token(rejected=token)
             status, response = self._send(method, path, params, body, token, timeout)
         code = get_int(response, "code", 0)
-        if status >= HTTPStatus.BAD_REQUEST or code != 0:
+        if status >= HTTPStatus.MULTIPLE_CHOICES or code != 0:
             raise ApiError(status, code, get_str(response, "desc") or str(response))
         for w in get_objects(response, "warnings"):
             log.warning("%s: %s %s", w.get("code"), w.get("desc"), w.get("data") or "")
@@ -131,15 +153,38 @@ class Client:
         with self._lock:
             self._token = self._login()
 
+    def ensure_login(self) -> None:
+        """Log in unless there is a token. Do this before starting threads: a question for
+        the password then comes from the main thread, and a wrong one is tried only once.
+        """
+        self._get_token()
+
     def _get_token(self, rejected: str | None = None) -> str:
+        failed_before = self._failed_logins
         with self._lock:
             if self._token is None:
                 self._token = self._cached_token()
             if self._token is None or self._token == rejected:
-                self._token = self._login()
+                if self._login_error and self._failed_logins != failed_before:
+                    raise self._login_error  # it failed while this thread was waiting
+                try:
+                    self._token = self._login()
+                except OpenproviderError as e:
+                    self._failed_logins += 1
+                    self._login_error = e
+                    raise
             return self._token
 
     def _login(self) -> str:
+        try:
+            token = self._request_token()
+        except (NoAnswerError, UnexpectedResponseError) as e:
+            # Not a NoAnswerError: that would say that the change after it may have been made.
+            raise TransportError(f"cannot log in: {e}") from e
+        self.write_cache(TOKEN_CACHE, token)
+        return token
+
+    def _request_token(self) -> str:
         password = self.config.password
         credentials = {
             "username": self.config.username,
@@ -152,8 +197,7 @@ class Client:
             raise AuthenticationError(status, code, get_str(response, "desc") or "login failed")
         token = get_str(get_object(response, "data"), "token")
         if not token:
-            raise UnexpectedResponseError("login succeeded but returned no token")
-        self.write_cache(TOKEN_CACHE, token)
+            raise UnexpectedResponseError("the answer has no token")
         return token
 
     def _cached_token(self) -> str | None:
@@ -213,15 +257,14 @@ class Client:
         if token:
             request.add_header("Authorization", f"Bearer {token}")
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as r:
+            with self._opener.open(request, timeout=timeout) as r:
                 status, raw = r.status, r.read()
-        except urllib.error.HTTPError as e:
-            with e:
-                status, raw = e.code, e.read()
         except urllib.error.URLError as e:  # before or while sending
             raise TransportError(f"cannot reach {self.config.api_url}: {e.reason}") from e
         except (OSError, HTTPException) as e:  # while waiting for the answer
             raise NoAnswerError(f"no answer from {self.config.api_url}: {e!r}") from e
+        if status in GATEWAY_ERRORS:
+            raise NoAnswerError(f"no answer from {self.config.api_url}: HTTP {status}")
         try:
             return status, as_object(json.loads(raw)) if raw else {}
         except ValueError as e:

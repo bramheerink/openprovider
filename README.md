@@ -239,7 +239,7 @@ addresses, and DNS values that do not fit their type. Rules that differ per regi
 left to Openprovider. The functions in `openprovider.api` send what you give them; their
 types are for your type checker.
 
-`NoAnswerError` means that a request was sent but no answer came back. The change may
+`NoAnswerError` means that a request was sent but no usable answer came back. The change may
 have been made, so look before you try again: a second renewal costs money.
 
 ## Development

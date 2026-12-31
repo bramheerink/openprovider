@@ -24,6 +24,7 @@ from .money import Price, parse_price
 # then only holds up itself.
 MAX_PARALLEL_CHECKS: Final = 24
 STATUS_FREE: Final = "free"
+STATUS_REGISTERED: Final = "active"
 STATUS_UNKNOWN: Final = "unknown"
 AUTORENEW: Final = ("on", "off", "default")
 PRICED_OPERATIONS: Final = ("create", "renew", "transfer", "trade", "restore")
@@ -79,6 +80,10 @@ class Availability:
     @property
     def is_free(self) -> bool:
         return self.status == STATUS_FREE
+
+    @property
+    def is_registered(self) -> bool:
+        return self.status == STATUS_REGISTERED
 
     @property
     def is_unknown(self) -> bool:
@@ -146,17 +151,15 @@ def check_domain(
         body = {"domains": [name.as_json()], "with_price": True}
         try:
             data = client.request("POST", "domains/check", body=body, timeout=timeout)
-            [result] = get_objects(data, "results")
+            return _parse_availability(name, get_objects(data, "results"))
         except AuthenticationError:
             raise
-        except (ApiError, TransportError) as e:
+        except (ApiError, TransportError, UnexpectedResponseError) as e:
             errors.append(e)
             return Availability(name, STATUS_UNKNOWN, str(e), None, is_premium=False)
-        except ValueError:
-            return Availability(name, STATUS_UNKNOWN, "no answer", None, is_premium=False)
-        return _parse_availability(result)
 
     wanted = list(dict.fromkeys(domains))
+    client.ensure_login()
     with ThreadPoolExecutor(MAX_PARALLEL_CHECKS) as pool:
         found = list(pool.map(check, wanted))
     if errors and len(errors) == len(wanted):
@@ -200,9 +203,19 @@ def get_quote(client: Client, domain: str) -> Quote:
     return Quote(register_price, renew_price, register_premium or renew_premium)
 
 
-def _parse_availability(raw: JsonObject) -> Availability:
+def _parse_availability(name: DomainName, results: Sequence[JsonObject]) -> Availability:
+    """The answer about name; anything else is refused, as you may buy what it says is free."""
+    if len(results) != 1:
+        raise UnexpectedResponseError(f"{len(results)} answers about {name}")
+    [raw] = results
+    try:
+        answered = parse_domain(get_str(raw, "domain"))
+    except InvalidInputError as e:
+        raise UnexpectedResponseError(f"an answer about {name} without its name") from e
+    if answered != parse_domain(str(name)):
+        raise UnexpectedResponseError(f"an answer about {answered} instead of {name}")
     return Availability(
-        name=parse_domain(get_str(raw, "domain")),
+        name=name,
         status=get_str(raw, "status"),
         reason=get_str(raw, "reason"),
         price=parse_price(get_object(raw, "price")),
@@ -313,6 +326,9 @@ class Settings:
             _validate.one_of(self.autorenew, AUTORENEW, "autorenew")
         if self.ns_group is not None:
             _validate.text(self.ns_group, "nameserver group")
+        fee = self.accept_premium_fee
+        if fee is not None and not (fee.is_finite() and fee > 0):
+            raise InvalidInputError(f"not a price to agree to: {fee}")
         if self.nameservers and self.ns_group:
             raise InvalidInputError("give nameservers or a nameserver group, not both")
         if self.nameservers:
@@ -377,6 +393,8 @@ def trade_domain(domain: Domain, settings: Settings, auth_code: str | None = Non
     """
     if settings.private_whois or settings.accept_premium_fee is not None:
         raise InvalidInputError("a change of owner cannot set private WHOIS or a premium fee")
+    if settings.owner == get_str(domain.raw, "owner_handle"):
+        raise InvalidInputError(f"{settings.owner} already owns {domain.name}")
     contacts = {
         "owner_handle": settings.owner,
         "admin_handle": settings.admin or get_str(domain.raw, "admin_handle"),

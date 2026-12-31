@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 from conftest import FakeApi, tld
 
-from openprovider import Client, InvalidInputError, NoAnswerError
+from openprovider import Client, InvalidInputError, NoAnswerError, UnexpectedResponseError
 from openprovider.domains import check_domain, parse_domain
 from openprovider.search import Criteria, TooManyChecksError, expand, search
 from openprovider.tlds import list_tlds
@@ -117,3 +117,22 @@ def test_multi_year_prices_are_compared_per_year(api: FakeApi, client: Client) -
         ("aa", "10.00 EUR", "15.00 EUR"),
         ("bb", "12.00 EUR", "12.00 EUR"),
     ]
+
+
+@pytest.mark.parametrize("results", [[], [{}], [{"domain": "other.aa", "status": "free"}]])
+def test_answer_that_is_not_about_the_name(
+    api: FakeApi, client: Client, monkeypatch: pytest.MonkeyPatch, results: list[object]
+) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    right = api.check
+
+    def check(wanted: list[dict[str, str]]) -> tuple[int, dict[str, object]]:
+        if wanted[0]["name"] == "odd":
+            return 200, {"code": 0, "data": {"results": results}}
+        return right(wanted)
+
+    monkeypatch.setattr(api, "check", check)
+    odd, good = parse_domain("odd.aa"), parse_domain("good.aa")
+    assert [a.status for a in check_domain(client, [odd, good])] == ["unknown", "free"]
+    with pytest.raises(UnexpectedResponseError):
+        check_domain(client, [odd])

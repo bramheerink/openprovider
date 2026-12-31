@@ -184,3 +184,35 @@ def test_trade_that_the_extension_does_not_know(api: FakeApi, client: Client) ->
     api.lists["/domains"] = [domain]
     checks = preflight.trade(client, "s2s.aa", Settings(owner="XX1"))
     assert failures(checks) == ["trade: not for .aa; set owner_handle instead"]
+
+
+def test_trade_that_would_go_wrong(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    api.lists["/domains"] = [
+        {
+            "id": 7,
+            "domain": {"name": "s2s", "extension": "aa"},
+            "owner_handle": "XX1",
+            "trade_auth_code_required": "yes",
+        }
+    ]
+    api.objects["/customers/XX1"] = api.objects["/customers/XX2"] = {}
+    settings = Settings(owner="XX1", additional_data={"legal_tpye": "x"})
+    assert failures(preflight.trade(client, "s2s.aa", settings)) == [
+        "new owner: already the owner",
+        "auth code: needed, pass it",
+        "extra data: legal_tpye is not a field of the API",
+    ]
+    settings = Settings(owner="XX2", additional_data={"legal_type": "x"})
+    assert failures(preflight.trade(client, "s2s.aa", settings, "code")) == []
+
+
+def test_transfer_needs_a_registered_domain(
+    api: FakeApi, client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    answer = {"results": [{"domain": "s2s.aa", "status": "error"}]}
+    api.lists["/domains"] = []
+    monkeypatch.setattr(api, "check", lambda wanted: (200, {"code": 0, "data": answer}))
+    checks = preflight.transfer(client, "s2s.aa", Settings(owner="XX1"))
+    assert "domain: status 'error'" in failures(checks)

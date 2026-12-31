@@ -54,9 +54,9 @@ def cmd_transfer_email(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_trade(client: Client, args: argparse.Namespace) -> None:
     chosen = settings(args)
-    require(preflight.trade(client, args.domain, chosen))
-    domain = domains.get_domain(client, args.domain)
     auth_code = None if args.auth_code is None else read_auth_code(args.auth_code)
+    require(preflight.trade(client, args.domain, chosen, auth_code))
+    domain = domains.get_domain(client, args.domain)
     run_change(client, args, domains.trade_domain(domain, chosen, auth_code), None)
 
 

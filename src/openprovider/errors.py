@@ -22,7 +22,7 @@ class TransportError(OpenproviderError):
 
 
 class NoAnswerError(TransportError):
-    """The request was sent, but no answer came back. A change may have been made."""
+    """The request was sent, but no usable answer came back. A change may have been made."""
 
 
 class UnexpectedResponseError(OpenproviderError):

@@ -77,6 +77,7 @@ def registration(
         return Check("availability", found.is_free, found.reason or found.status)
 
     return _run(
+        client,
         available,
         lambda: _renewal(client, domain, max_renew),
         lambda: _cost(client, domain, "create", years),
@@ -95,10 +96,14 @@ def transfer(
     """Is the domain registered elsewhere, affordable and complete? Not the auth code."""
 
     def registered() -> Check:
-        free = _status(client, domain).is_free
-        return Check("domain", not free, "not registered" if free else "registered")
+        found = _status(client, domain)
+        if found.is_free:
+            return Check("domain", False, "not registered")
+        detail = "registered" if found.is_registered else f"status {found.status!r}"
+        return Check("domain", found.is_registered, detail)
 
     return _run(
+        client,
         registered,
         lambda: _elsewhere(client, domain),
         lambda: _renewal(client, domain, max_renew),
@@ -108,26 +113,39 @@ def transfer(
     )
 
 
-def trade(client: Client, domain: str, settings: domains.Settings) -> list[Check]:
-    """Can this domain be traded, is that affordable, and are the settings in order?"""
+def trade(
+    client: Client, domain: str, settings: domains.Settings, auth_code: str | None = None
+) -> list[Check]:
+    """Can this domain be traded, is that affordable, and are the settings in order?
 
-    def possible() -> Check:
-        try:
-            found = domains.get_domain(client, domain)
-        except NotFoundError:
-            return Check("trade", False, "not in this account")
-        if found.raw.get("trade_allowed") is False:
-            return Check(
-                "trade", False, f"not for .{found.name.extension}; set owner_handle instead"
-            )
-        return Check("trade", True, "possible")
-
-    return _run(
-        possible,
-        lambda: _cost(client, domain, "trade"),
-        *_group(client, settings),
-        *_contacts(client, settings.handles),
-    )
+    The API does not tell which extra data a trade needs, so only their names are checked.
+    """
+    try:
+        found = domains.get_domain(client, domain)
+    except NotFoundError:
+        return [Check("trade", False, "not in this account")]
+    if found.raw.get("trade_allowed") is False:
+        detail = f"not for .{found.name.extension}; set owner_handle instead"
+        return [Check("trade", False, detail)]
+    is_new = settings.owner != get_str(found.raw, "owner_handle")
+    needs_code = get_str(found.raw, "trade_auth_code_required") == "yes"
+    misspelled = additional_data.problems([], settings.additional_data)
+    return [
+        Check("trade", True, "possible"),
+        Check("new owner", is_new, settings.owner if is_new else "already the owner"),
+        Check(
+            "auth code",
+            bool(auth_code) or not needs_code,
+            "given" if auth_code else "needed, pass it" if needs_code else "not needed",
+        ),
+        Check("extra data", not misspelled, "; ".join(misspelled) or "known fields"),
+        *_run(
+            client,
+            lambda: _cost(client, domain, "trade"),
+            *_group(client, settings),
+            *_contacts(client, settings.handles),
+        ),
+    ]
 
 
 def renewal(client: Client, domain: str, years: int = 1) -> list[Check]:
@@ -156,8 +174,9 @@ def new_record(client: Client, zone: str, record: dns.Record) -> list[Check]:
     ]
 
 
-def _run(*checks: Callable[[], Check]) -> list[Check]:
+def _run(client: Client, *checks: Callable[[], Check]) -> list[Check]:
     """All checks at the same time, results in order."""
+    client.ensure_login()
     with ThreadPoolExecutor(MAX_PARALLEL_REQUESTS) as pool:
         return list(pool.map(lambda check: check(), checks))
 
