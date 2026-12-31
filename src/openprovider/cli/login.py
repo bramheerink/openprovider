@@ -3,7 +3,6 @@
 import argparse
 import getpass
 import sys
-from dataclasses import replace
 
 from .. import _validate
 from ..client import Client
@@ -37,8 +36,7 @@ def cmd_login(client: Client, args: argparse.Namespace) -> None:
 def _ask_credentials() -> Config:
     """The username and password as typed, whatever is stored."""
     username = _ask_username()
-    password = _ask_password(username)
-    return replace(load_config(username=username, ask_password=_ask_password), password=password)
+    return load_config(username=username, password=_ask_password(username))
 
 
 def _store(config: Config) -> None:

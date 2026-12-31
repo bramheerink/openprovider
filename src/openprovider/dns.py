@@ -224,7 +224,7 @@ def cname_conflict(records: Sequence[Record]) -> str | None:
             r.name == cname.name and not (r.type == "CNAME" and r.has_value(cname.value))
             for r in records
         ):
-            return cname.name
+            return cname.name or APEX
     return None
 
 

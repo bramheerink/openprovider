@@ -1,5 +1,4 @@
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -12,6 +11,7 @@ from openprovider import (
     Client,
     Config,
     ConfigError,
+    InvalidInputError,
     NoAnswerError,
     TransportError,
     load_config,
@@ -90,7 +90,18 @@ def test_unusable_cache_is_no_problem(api: FakeApi, tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "answer", [(504, b"<html>"), (504, b'{"code": 1}'), (502, b""), (200, b"<html>"), (302, b"<p>")]
+    "answer",
+    [
+        (504, b"<html>"),
+        (504, b'{"code": 1}'),
+        (502, b""),
+        (200, b"<html>"),
+        (302, b"<p>"),
+        (500, b""),
+        (204, b""),
+        (408, b"{}"),
+        (302, b""),
+    ],
 )
 def test_change_with_an_unusable_answer(
     api: FakeApi, client: Client, answer: tuple[int, bytes]
@@ -121,11 +132,32 @@ def test_wrong_password_is_tried_once(api: FakeApi) -> None:
 
 
 def test_expired_token_and_wrong_password(api: FakeApi, tmp_path: Path) -> None:
-    client = Client(Config("user", "secret", api_url=api.url, cache_dir=tmp_path))
+    Client(Config("user", "secret", api_url=api.url, cache_dir=tmp_path)).login()
+    api.valid_token = "token-2"
+    wrong = Config("user", "wrong", api_url=api.url, cache_dir=tmp_path)
+    with pytest.raises(AuthenticationError):
+        check_domain(Client(wrong), [parse_domain(f"n{i}.aa") for i in range(30)])
+    assert api.logins == 2
+    client = Client(wrong)
+    with ThreadPoolExecutor(8) as pool:
+        futures = [pool.submit(client.get, "resellers") for _ in range(30)]
+    assert all(isinstance(f.exception(), AuthenticationError) for f in futures)
+    assert api.logins == 3
+
+
+def test_login_after_a_refused_one(api: FakeApi, tmp_path: Path) -> None:
+    passwords = iter(["secret", "wrong", "secret"])
+    client = Client(Config("user", lambda: next(passwords), api_url=api.url, cache_dir=tmp_path))
     client.login()
     api.valid_token = "token-2"
-    client.config = replace(client.config, password="wrong")
-    with ThreadPoolExecutor(8) as pool:
-        futures = [pool.submit(client.get, "resellers") for _ in range(8)]
-    assert all(isinstance(f.exception(), AuthenticationError) for f in futures)
-    assert api.logins < 5
+    api.objects["/resellers"] = {"balance": 5}
+    for _ in range(2):
+        with pytest.raises(AuthenticationError):
+            client.get("resellers")
+    client.login()
+    assert client.get("resellers") == {"balance": 5}
+
+
+def test_change_that_cannot_be_json() -> None:
+    with pytest.raises(InvalidInputError, match="JSON"):
+        Change("POST", "domains", {"period": float("inf")})

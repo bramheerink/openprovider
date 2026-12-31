@@ -64,11 +64,13 @@ def load_config(
     path: Path = CREDENTIALS_FILE,
     *,
     username: str | None = None,
+    password: str | None = None,
     ask_password: Callable[[str], str] | None = None,
 ) -> Config:
     """Read KEY=VALUE lines from path; environment variables take precedence.
 
-    ask_password gets the username, and is called to log in when no password is stored.
+    username and password replace what is stored. ask_password gets the username, and is
+    called to log in when there is no password.
     """
     path = path.expanduser()
     values = _read_file(path)
@@ -83,7 +85,7 @@ def load_config(
         )
     return Config(
         username=username,
-        password=_password(values, username, ask_password),
+        password=password or _password(values, username, ask_password),
         ip=values.get("OPENPROVIDER_IP") or DEFAULT_IP,
         api_url=values.get("OPENPROVIDER_API") or DEFAULT_API_URL,
         cache_dir=CACHE_DIR.expanduser(),

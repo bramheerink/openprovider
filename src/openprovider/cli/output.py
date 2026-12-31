@@ -61,9 +61,11 @@ def _without_secrets(value: object) -> object:
 
 
 def confirm(args: argparse.Namespace, change: Change) -> bool:
-    params = {k: HIDDEN if k in SECRETS else v for k, v in (change.params or {}).items()}
-    query = f"?{urllib.parse.urlencode(params, doseq=True, safe='*')}" if params else ""
-    print(f"{change.method} {change.path}{query}", file=sys.stderr)
+    path, _, query = change.path.partition("?")
+    given = [*urllib.parse.parse_qsl(query, keep_blank_values=True), *(change.params or {}).items()]
+    params = [(k, HIDDEN if k in SECRETS else v) for k, v in given]
+    shown_query = f"?{urllib.parse.urlencode(params, doseq=True, safe='*')}" if params else ""
+    print(f"{change.method} {path}{shown_query}", file=sys.stderr)
     if change.body is not None:
         print(
             json.dumps(_without_secrets(change.body), indent=2, ensure_ascii=False), file=sys.stderr

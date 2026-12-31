@@ -106,6 +106,14 @@ def test_first_login_asks_everything_once(terminal: Start, credentials: Path) ->
     assert load_config(credentials).password == "secret"
 
 
+def test_new_login_repairs_the_file(terminal: Start, credentials: Path) -> None:
+    credentials.parent.mkdir(parents=True)
+    credentials.write_text("OPENPROVIDER_PASSWORD=a\nOPENPROVIDER_PASSWORD_COMMAND=b\n")
+    terminal("user\ny\n", "secret")
+    cli.main(["login", "--new"])
+    assert load_config(credentials).password == "secret"
+
+
 @pytest.mark.parametrize("lines", ["", "\n"])
 def test_no_username_typed(api: FakeApi, terminal: Start, credentials: Path, lines: str) -> None:
     terminal(lines, "secret")

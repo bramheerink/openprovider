@@ -166,6 +166,7 @@ Some registries are slow or do not answer. `search` then shows what it did find 
 the rest on standard error; `check` gives those the status `unknown`. You decide how long to
 wait for each name: `--timeout 15` skips those without an answer after 15 seconds. The
 default is 60. Quite a few registries need 10 to 13 seconds, so a lower limit misses some.
+Names are checked 24 at a time, so many slow ones take longer in total.
 
 ```sh
 openprovider domains --json > domains.json                     # everything about all domains

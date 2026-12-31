@@ -51,7 +51,7 @@ def cmd_dns_set(client: Client, args: argparse.Namespace) -> None:
         if args.ttl is not None:
             return int(args.ttl)
         same = [r for r in old if r.has_value(value)]
-        return next((r.ttl for r in (*same, *old)), dns.DEFAULT_TTL)
+        return next((r.ttl for r in (*same, *old) if r.ttl), dns.DEFAULT_TTL)
 
     new = [
         dns.make_record(args.zone, args.type, args.name, v, ttl(v), args.prio) for v in args.values

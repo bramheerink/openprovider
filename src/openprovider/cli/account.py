@@ -26,11 +26,6 @@ def cmd_contracts(client: Client, args: argparse.Namespace) -> None:
         print(f"{c.type:30} {state:18} {c.title}")
 
 
-def _refuse(constant: str) -> object:
-    """Python reads and writes NaN and Infinity, but they are not JSON."""
-    raise ValueError(f"not a JSON value: {constant}")
-
-
 def cmd_raw(client: Client, args: argparse.Namespace) -> None:
     params: dict[str, list[str]] = {}
     for param in args.param:
@@ -38,7 +33,7 @@ def cmd_raw(client: Client, args: argparse.Namespace) -> None:
         if not separator:
             raise ValueError(f"expected k=v, got {param!r}")
         params.setdefault(key, []).append(value)
-    body = as_object(json.loads(args.data, parse_constant=_refuse)) if args.data else None
+    body = as_object(json.loads(args.data)) if args.data else None
     method = args.method.upper()
     if method == "GET":
         show_json(client.request(method, args.path, params, body))

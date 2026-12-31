@@ -36,6 +36,7 @@ def test_registration_that_would_work(api: FakeApi, client: Client) -> None:
     assert failures(checks) == []
     assert [c.subject for c in checks] == [
         "availability",
+        "period",
         "renewal",
         "cost",
         "premium",
@@ -216,3 +217,12 @@ def test_transfer_needs_a_registered_domain(
     monkeypatch.setattr(api, "check", lambda wanted: (200, {"code": 0, "data": answer}))
     checks = preflight.transfer(client, "s2s.aa", Settings(owner="XX1"))
     assert "domain: status 'error'" in failures(checks)
+
+
+def test_extension_that_is_not_sold_for_one_year(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 5, 8, min_years=2)]
+    settings = Settings(owner="XX1", additional_data={"legal_type": "CCT"})
+    assert failures(preflight.registration(client, "s2s.aa", settings)) == [
+        "period: at least 2 years"
+    ]
+    assert failures(preflight.registration(client, "s2s.aa", settings, years=2)) == []

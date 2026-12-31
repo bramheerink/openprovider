@@ -151,12 +151,13 @@ def _check_type(kind: object, value: object, where: str) -> None:
     else:
         expected = (int, float) if kind is float else kind
         fits = isinstance(expected, (type, tuple)) and isinstance(value, expected)
-        if not fits or (isinstance(value, bool) and kind is not bool) or not _is_finite(value):
+        if not fits or (isinstance(value, bool) and kind is not bool) or not _is_possible(value):
             raise InvalidInputError(f"{where}: expected {PLACEHOLDERS[kind]}, got {value!r}")
 
 
-def _is_finite(value: object) -> bool:
-    return not isinstance(value, float) or math.isfinite(value)
+def _is_possible(value: object) -> bool:
+    """No field takes a number below 0, and JSON has no infinity."""
+    return not isinstance(value, (int, float)) or (math.isfinite(value) and value >= 0)
 
 
 def _has_placeholder(value: object) -> bool:

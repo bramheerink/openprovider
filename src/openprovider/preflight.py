@@ -79,6 +79,7 @@ def registration(
     return _run(
         client,
         available,
+        lambda: _period(client, domain, years),
         lambda: _renewal(client, domain, max_renew),
         lambda: _cost(client, domain, "create", years),
         lambda: _premium(client, domain, "create", settings),
@@ -222,6 +223,13 @@ def _renewal(client: Client, domain: str, limit: Decimal | None) -> Check:
         return Check("renewal", True, f"{price} a year")
     ok = price.amount <= limit
     return Check("renewal", ok, f"{price} a year, {'within' if ok else 'above'} {limit}")
+
+
+def _period(client: Client, domain: str, years: int) -> Check:
+    extension = domains.parse_domain(domain).extension
+    shortest = max((t.min_years for t in tlds.list_tlds(client, (extension,))), default=1)
+    ok = years >= shortest
+    return Check("period", ok, f"{years} years" if ok else f"at least {shortest} years")
 
 
 def _cost(client: Client, domain: str, operation: str, years: int = 1) -> Check:

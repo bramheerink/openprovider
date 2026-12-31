@@ -21,8 +21,9 @@ from .config import Config, load_config
 from .errors import (
     ApiError,
     AuthenticationError,
+    ConfigError,
+    InvalidInputError,
     NoAnswerError,
-    OpenproviderError,
     TransportError,
     UnexpectedResponseError,
 )
@@ -55,6 +56,10 @@ class Change:
 
     def __post_init__(self) -> None:
         _validate.api_path(self.path)
+        try:
+            json.dumps(self.body, allow_nan=False)
+        except (TypeError, ValueError) as e:
+            raise InvalidInputError(f"cannot be sent as JSON: {e}") from e
 
 
 class _AnyStatus(urllib.request.HTTPErrorProcessor):
@@ -76,8 +81,9 @@ class Client:
         self.config = config or load_config()
         self._token: str | None = None
         self._lock = threading.Lock()
-        self._failed_logins = 0
-        self._login_error: OpenproviderError | None = None
+        self._is_token_accepted = False
+        self._refused: tuple[str, AuthenticationError | ConfigError] | None = None
+        """An expired token, and why logging in again failed."""
         self._opener = urllib.request.build_opener(_AnyStatus)
 
     def get(self, path: str, params: Mapping[str, object] | None = None) -> JsonObject:
@@ -116,7 +122,7 @@ class Client:
     ) -> object:
         """Call the API and return "data" from the response as is; logs in when needed.
 
-        timeout is how many seconds to wait for the answer. Logging in does not count.
+        timeout is how many seconds the API may be silent. Logging in does not count.
         """
         _validate.api_path(path)
         _validate.timeout(timeout)
@@ -125,6 +131,9 @@ class Client:
         if status == HTTPStatus.UNAUTHORIZED or response.get("code") == CODE_NOT_AUTHENTICATED:
             token = self._get_token(rejected=token)
             status, response = self._send(method, path, params, body, token, timeout)
+        self._is_token_accepted = True
+        if method != "GET" and "code" not in response:
+            raise UnexpectedResponseError(f"HTTP {status} without a result")
         code = get_int(response, "code", 0)
         if status >= HTTPStatus.MULTIPLE_CHOICES or code != 0:
             raise ApiError(status, code, get_str(response, "desc") or str(response))
@@ -152,26 +161,33 @@ class Client:
         """Log in again, even when a valid token is cached."""
         with self._lock:
             self._token = self._login()
+            self._refused = None
 
     def ensure_login(self) -> None:
-        """Log in unless there is a token. Do this before starting threads: a question for
-        the password then comes from the main thread, and a wrong one is tried only once.
+        """Log in unless there is a token that works. Do this before starting threads: a
+        question for the password then comes from the main thread.
         """
         self._get_token()
+        if not self._is_token_accepted:  # it comes from the cache and may have expired
+            try:
+                self.get("resellers")
+            except AuthenticationError:
+                raise
+            except ApiError:
+                pass  # refused for another reason, so the token is fine
 
     def _get_token(self, rejected: str | None = None) -> str:
-        failed_before = self._failed_logins
         with self._lock:
             if self._token is None:
                 self._token = self._cached_token()
             if self._token is None or self._token == rejected:
-                if self._login_error and self._failed_logins != failed_before:
-                    raise self._login_error  # it failed while this thread was waiting
+                if rejected and self._refused and self._refused[0] == rejected:
+                    raise self._refused[1]  # another try could lock the account
                 try:
                     self._token = self._login()
-                except OpenproviderError as e:
-                    self._failed_logins += 1
-                    self._login_error = e
+                except (AuthenticationError, ConfigError) as e:
+                    if rejected:
+                        self._refused = rejected, e
                     raise
             return self._token
 
@@ -182,6 +198,7 @@ class Client:
             # Not a NoAnswerError: that would say that the change after it may have been made.
             raise TransportError(f"cannot log in: {e}") from e
         self.write_cache(TOKEN_CACHE, token)
+        self._is_token_accepted = True
         return token
 
     def _request_token(self) -> str:

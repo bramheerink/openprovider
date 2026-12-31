@@ -55,6 +55,12 @@ def test_replace_records(api: FakeApi) -> None:
     ]
 
 
+def test_replace_with_ttl_0(api: FakeApi) -> None:
+    api.records = [{"type": "A", "name": "example.com", "value": "192.0.2.7", "ttl": 0}]
+    cli.main(["-y", "dns-set", "example.com", "A", "@", "192.0.2.8"])
+    assert len(api.writes) == 1
+
+
 def test_replace_keeps_the_ttl_unless_asked(api: FakeApi) -> None:
     api.records = [{"type": "A", "name": "example.com", "value": "192.0.2.7", "ttl": 900}]
     cli.main(["-y", "dns-set", "example.com", "A", "@", "192.0.2.7"])
@@ -99,10 +105,18 @@ def test_secrets_are_not_shown(api: FakeApi, capsys: pytest.CaptureFixture[str])
     assert api.writes == [("POST", "/contacts", json.loads(data))]
 
 
-def test_nan_is_not_json(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+def test_secrets_in_the_query_are_not_shown(capsys: pytest.CaptureFixture[str]) -> None:
+    cli.main(["-n", "raw", "POST", "tags?auth_code=hunter2&a=1", "-p", "password=hunter2"])
+    assert "POST tags?auth_code=***&a=1&password=***\n" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("number", ["NaN", "1e999"])
+def test_number_that_is_not_json(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], number: str
+) -> None:
     with pytest.raises(SystemExit):
-        cli.main(["-y", "raw", "POST", "contacts", "-d", '{"id": NaN}'])
-    assert "not a JSON value: NaN" in capsys.readouterr().err
+        cli.main(["-y", "raw", "POST", "contacts", "-d", f'{{"id": {number}}}'])
+    assert "cannot be sent as JSON" in capsys.readouterr().err
 
 
 def test_trying_a_transfer_needs_no_code(
