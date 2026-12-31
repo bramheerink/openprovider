@@ -4,7 +4,7 @@ import argparse
 import sys
 
 from .. import dns, preflight
-from .._json import JsonObject, get_objects, get_str
+from .._json import get_objects, get_str
 from ..client import Client
 from .output import NO_COST, require, run_change, show_json
 
@@ -18,23 +18,14 @@ def cmd_zones(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_dns(client: Client, args: argparse.Namespace) -> None:
-    zone = dns.zone_name(args.zone)
-    rows = dns.list_zone_records(client, zone)
+    rows = dns.list_zone_records(client, args.zone)
     if args.type:
-        rows = [r for r in rows if get_str(r, "type").upper() == args.type.upper()]
+        rows = [r for r in rows if r.type == args.type.upper()]
     if args.json:
-        return show_json(rows)
-
-    def name(record: JsonObject) -> str:
-        return dns.relative_name(get_str(record, "name"), zone)
-
-    for r in sorted(rows, key=lambda r: (get_str(r, "type"), name(r))):
-        record_type = get_str(r, "type")
-        prio = get_str(r, "prio") if record_type in dns.TYPES_WITH_PRIORITY else ""
-        print(
-            f"{record_type:6} {name(r) or dns.APEX:30} {get_str(r, 'ttl'):>6} {prio:>3}  "
-            f"{get_str(r, 'value')}"
-        )
+        return show_json([r.raw for r in rows])
+    for r in sorted(rows, key=lambda r: (r.type, r.name)):
+        priority = "" if r.priority is None else r.priority
+        print(f"{r.type:6} {r.name or dns.APEX:30} {r.ttl:>6} {priority:>3}  {r.value}")
 
 
 def cmd_dns_add(client: Client, args: argparse.Namespace) -> None:
@@ -47,7 +38,7 @@ def cmd_dns_rm(client: Client, args: argparse.Namespace) -> None:
     found = dns.find_records(client, args.zone, args.type, args.name, args.value)
     if len(found) > 1 and not args.all:
         for r in found:
-            print("  ", dns.removal(r, args.zone), file=sys.stderr)
+            print("  ", r, file=sys.stderr)
         raise ValueError(f"{len(found)} records match; give the value or pass --all")
     run_change(client, args, dns.remove_records(args.zone, found), NO_COST)
 
@@ -58,7 +49,7 @@ def cmd_dns_set(client: Client, args: argparse.Namespace) -> None:
         dns.make_record(args.zone, args.type, args.name, v, args.ttl, args.prio)
         for v in args.values
     ]
-    if dns.difference(args.zone, old, new) == ([], []):
+    if dns.difference(old, new) == ([], []):
         print("nothing to change", file=sys.stderr)
         return
     run_change(client, args, dns.replace_records(args.zone, old, new), NO_COST)

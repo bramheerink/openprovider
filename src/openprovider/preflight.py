@@ -7,7 +7,7 @@ from decimal import Decimal
 from functools import partial
 
 from . import additional_data, api, contracts, dns, domains, tlds
-from ._json import JsonObject, get_object, get_objects, get_str
+from ._json import get_object, get_objects, get_str
 from .client import MAX_PARALLEL_REQUESTS, Client
 from .errors import ApiError, NotFoundError, UnexpectedResponseError
 from .money import Price
@@ -136,14 +136,16 @@ def new_zone(client: Client, zone: str) -> list[Check]:
     return [Check("zone", not exists, "already exists" if exists else "does not exist yet")]
 
 
-def new_record(client: Client, zone: str, record: JsonObject) -> list[Check]:
+def new_record(client: Client, zone: str, record: dns.Record) -> list[Check]:
     if not _zone_exists(client, zone):
         return [Check("zone", False, "not found in this account")]
-    record_type, name = get_str(record, "type"), get_str(record, "name")
-    same = dns.find_records(client, zone, record_type, name, get_str(record, "value"))
+    exists = any(
+        (r.type, r.name) == (record.type, record.name) and r.has_value(record.value)
+        for r in dns.list_zone_records(client, zone)
+    )
     return [
         Check("zone", True, "found"),
-        Check("record", not same, "already exists" if same else "does not exist yet"),
+        Check("record", not exists, "already exists" if exists else "does not exist yet"),
     ]
 
 

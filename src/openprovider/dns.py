@@ -2,11 +2,12 @@
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from ipaddress import IPv4Address, IPv6Address
 from typing import Final
 
 from . import _validate, api
-from ._json import JsonObject, get_str
+from ._json import JsonObject, get_int, get_str, given
 from .api.dns import NsGroupNameServersSet
 from .client import Change, Client
 from .domains import parse_domain
@@ -43,28 +44,70 @@ def relative_name(name: str, zone: str) -> str:
     return relative.removesuffix(f".{zone}")
 
 
+@dataclass(frozen=True)
+class Record:
+    """A DNS record. make_record() makes one from what a person writes."""
+
+    type: str
+    name: str
+    """Relative to the zone, so "www"; empty for the zone itself."""
+    value: str
+    ttl: int = DEFAULT_TTL
+    priority: int | None = None
+    raw: JsonObject = field(default_factory=dict, repr=False, compare=False)
+    """The full API response, for a record that was listed."""
+
+    def __str__(self) -> str:
+        priority = "" if self.priority is None else f" (priority {self.priority})"
+        return f"{self.type} {self.name or APEX} {self.value}{priority}"
+
+    def has_value(self, value: str) -> bool:
+        """Whether value is another way to write the value of this record."""
+        return _comparable(self.type, self.value) == _comparable(self.type, value)
+
+    def is_same_as(self, other: "Record") -> bool:
+        return self.has_value(other.value) and replace(self, value="") == replace(other, value="")
+
+
+def _comparable(record_type: str, value: str) -> str:
+    if record_type in TYPES_WITH_HOST:
+        return _validate.to_ascii(value)
+    return value.strip('"')  # the API stores TXT values wrapped in double quotes
+
+
+def _parse(raw: JsonObject, zone: str) -> Record:
+    record_type = get_str(raw, "type").upper()
+    priority = get_int(raw, "prio", 0)
+    return Record(
+        type=record_type,
+        name=relative_name(get_str(raw, "name"), zone),
+        value=get_str(raw, "value"),
+        ttl=get_int(raw, "ttl", DEFAULT_TTL),
+        # The API gives priority 0 to types that have none.
+        priority=priority if priority or record_type in TYPES_WITH_PRIORITY else None,
+        raw=raw,
+    )
+
+
 def list_zones(client: Client) -> list[JsonObject]:
     return client.list_all("dns/zones")
 
 
-def list_zone_records(client: Client, zone: str) -> list[JsonObject]:
-    return client.list_all(f"dns/zones/{zone_name(zone)}/records")
+def list_zone_records(client: Client, zone: str) -> list[Record]:
+    zone = zone_name(zone)
+    return [_parse(r, zone) for r in client.list_all(f"dns/zones/{zone}/records")]
 
 
 def find_records(
     client: Client, zone: str, record_type: str, name: str, value: str | None = None
-) -> list[JsonObject]:
-    zone = zone_name(zone)
-    wanted_name = _relative_input(name, zone)
-
-    def matches(record: JsonObject) -> bool:
-        return (
-            get_str(record, "type").upper() == record_type.upper()
-            and relative_name(get_str(record, "name"), zone) == wanted_name
-            and (value is None or _same_value(record_type, get_str(record, "value"), value))
-        )
-
-    return [r for r in list_zone_records(client, zone) if matches(r)]
+) -> list[Record]:
+    relative = _relative_input(name, zone_name(zone))
+    return [
+        r
+        for r in list_zone_records(client, zone)
+        if (r.type, r.name) == (record_type.upper(), relative)
+        and (value is None or r.has_value(value))
+    ]
 
 
 def _relative_input(name: str, zone: str) -> str:
@@ -75,13 +118,6 @@ def _relative_input(name: str, zone: str) -> str:
     return _validate.record_name(relative) if relative else ""
 
 
-def _same_value(record_type: str, one: str, other: str) -> bool:
-    if record_type.upper() in TYPES_WITH_HOST:
-        return _validate.to_ascii(one) == _validate.to_ascii(other)
-    # The API stores TXT values wrapped in double quotes.
-    return one.strip('"') == other.strip('"')
-
-
 def make_record(
     zone: str,
     record_type: str,
@@ -89,28 +125,28 @@ def make_record(
     value: str,
     ttl: int = DEFAULT_TTL,
     priority: int | None = None,
-) -> JsonObject:
-    """A record to add. The value must fit the type, for the types that are checked here."""
-    record_type = record_type.upper()
-    _validate.one_of(record_type, RECORD_TYPES, "record type")
+) -> Record:
+    """A record to add. name is as in "www", "www.example.com" or "@" for the zone itself."""
     relative = _relative_input(name, zone_name(zone))
-    if record_type == "CNAME" and not relative:
+    return _checked(Record(record_type.upper(), relative, value, ttl, priority))
+
+
+def _checked(record: Record) -> Record:
+    """The record as the API wants it; refuses what cannot be right for its type."""
+    _validate.one_of(record.type, RECORD_TYPES, "record type")
+    if record.type == "CNAME" and not record.name:
         raise InvalidInputError("a CNAME cannot be at the zone itself; use an A or AAAA record")
-    if (priority is None) == (record_type in TYPES_WITH_PRIORITY):
-        needed = "needs a priority, such as 10" if priority is None else "has no priority"
-        raise InvalidInputError(f"a record of type {record_type} {needed}")
-    record: JsonObject = {
-        "type": record_type,
-        "name": relative,
-        "value": _record_value(record_type, value),
-        "ttl": _validate.whole_number(ttl, "ttl", 1, _validate.MAX_TTL),
-    }
-    if priority is not None:
-        record["prio"] = _validate.whole_number(priority, "priority", 0, _validate.MAX_PRIORITY)
-    return record
+    if (record.priority is None) == (record.type in TYPES_WITH_PRIORITY):
+        needed = "needs a priority, such as 10" if record.priority is None else "has no priority"
+        raise InvalidInputError(f"a record of type {record.type} {needed}")
+    if record.priority is not None:
+        _validate.whole_number(record.priority, "priority", 0, _validate.MAX_PRIORITY)
+    _validate.whole_number(record.ttl, "ttl", 1, _validate.MAX_TTL)
+    name = _validate.record_name(record.name) if record.name else ""
+    return replace(record, name=name, value=_checked_value(record.type, record.value))
 
 
-def _record_value(record_type: str, value: str) -> str:
+def _checked_value(record_type: str, value: str) -> str:
     if record_type == "A":
         return _validate.ip_address(value, IPv4Address, "IPv4")
     if record_type == "AAAA":
@@ -124,64 +160,56 @@ def _record_value(record_type: str, value: str) -> str:
     return _validate.text(value, "record value")
 
 
-def removal(record: JsonObject, zone: str) -> JsonObject:
-    """A listed record in the form the API accepts for removal.
-
-    With "ttl" the API reports success but removes nothing, and it rejects full names.
-    """
-    result = {k: record[k] for k in ("type", "value", "prio") if record.get(k) is not None}
-    result["name"] = relative_name(get_str(record, "name"), zone_name(zone))
-    if result.get("prio") == 0 and result.get("type") not in TYPES_WITH_PRIORITY:
-        del result["prio"]
-    return result
+def _addition(record: Record) -> JsonObject:
+    record = _checked(record)
+    fields = {"type": record.type, "name": record.name, "value": record.value, "ttl": record.ttl}
+    return given({**fields, "prio": record.priority})
 
 
-def _update(zone: str, records: JsonObject) -> Change:
+def _removal(record: Record) -> JsonObject:
+    """Without "ttl": with it the API reports success but removes nothing."""
+    fields = {"type": record.type, "name": record.name, "value": record.value}
+    return given({**fields, "prio": record.priority})
+
+
+def _update(zone: str, *, remove: Sequence[Record] = (), add: Sequence[Record] = ()) -> Change:
     zone = zone_name(zone)
+    changes = {"remove": [_removal(r) for r in remove], "add": [_addition(r) for r in add]}
+    records = {name: rows for name, rows in changes.items() if rows}
     return Change("PUT", f"dns/zones/{zone}", {"name": zone, "records": records})
 
 
-def add_records(zone: str, records: Sequence[JsonObject]) -> Change:
+def add_records(zone: str, records: Sequence[Record]) -> Change:
     if not records:
         raise InvalidInputError("no records to add")
-    return _update(zone, {"add": list(records)})
+    return _update(zone, add=records)
 
 
-def remove_records(zone: str, records: Sequence[JsonObject]) -> Change:
+def remove_records(zone: str, records: Sequence[Record]) -> Change:
     """Remove records as returned by find_records()."""
     if not records:
         raise NotFoundError("no matching record")
-    return _update(zone, {"remove": [removal(r, zone) for r in records]})
+    return _update(zone, remove=records)
 
 
-def replace_records(zone: str, old: Sequence[JsonObject], new: Sequence[JsonObject]) -> Change:
+def replace_records(zone: str, old: Sequence[Record], new: Sequence[Record]) -> Change:
     """Replace records as returned by find_records(). Those that stay the same are left alone."""
     if not new:
         raise InvalidInputError("no records to put in place; use remove_records")
-    remove, add = difference(zone, old, new)
+    remove, add = difference(old, new)
     if not remove and not add:
         raise InvalidInputError("nothing to change")
-    changes = {"remove": [removal(r, zone) for r in remove], "add": add}
-    return _update(zone, {name: records for name, records in changes.items() if records})
+    return _update(zone, remove=remove, add=add)
 
 
-def difference(
-    zone: str, old: Sequence[JsonObject], new: Sequence[JsonObject]
-) -> tuple[list[JsonObject], list[JsonObject]]:
+def difference(old: Sequence[Record], new: Sequence[Record]) -> tuple[list[Record], list[Record]]:
     """Which old records have to go, and which new ones are not there yet."""
-
-    def key(record: JsonObject) -> tuple[str, ...]:
-        record_type, value = get_str(record, "type"), get_str(record, "value")
-        value = _validate.to_ascii(value) if record_type in TYPES_WITH_HOST else value.strip('"')
-        priority = get_str(record, "prio") if record_type in TYPES_WITH_PRIORITY else ""
-        name = relative_name(get_str(record, "name"), zone_name(zone))
-        return record_type, name, value, get_str(record, "ttl"), priority
-
-    before, after = {key(r): r for r in old}, {key(r): r for r in new}
-    return (
-        [r for k, r in before.items() if k not in after],
-        [r for k, r in after.items() if k not in before],
-    )
+    remove = [o for o in old if not any(o.is_same_as(n) for n in new)]
+    add: list[Record] = []
+    for record in new:
+        if not any(record.is_same_as(r) for r in (*old, *add)):
+            add.append(record)
+    return remove, add
 
 
 def create_zone(zone: str, template: str | None = None) -> Change:

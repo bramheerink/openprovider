@@ -149,7 +149,7 @@ def test_unusual_but_right_records(
     record_type: str, name: str, value: str, priority: int | None
 ) -> None:
     record = dns.make_record("example.com", record_type, name, value, priority=priority)
-    assert record["value"] == value
+    assert record.value == value
 
 
 def test_new_contact() -> None:
