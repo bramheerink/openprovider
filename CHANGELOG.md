@@ -3,6 +3,12 @@
 While the version starts with 0, a new minor version can break code and scripts. What breaks is
 listed first.
 
+## 0.9.1
+
+- **Fixed:** on a terminal, `search` showed every free name twice. While it searches there is now
+  one line that counts, and then only the result. With `--json` or `--names` there is only the
+  result, and warnings on stderr.
+
 ## 0.9.0
 
 - **Breaking:** `search` has no price limit unless you give one. It used to skip extensions that

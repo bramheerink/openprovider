@@ -76,7 +76,7 @@ def test_only_the_free_names(
     api.tlds = [tld("aa", 5, 8), tld("bb", 5, 9)]
     api.taken = {"s1s.aa"}
     cli.main(["search", "s1s", "s2s", "--names"])
-    assert capsys.readouterr() == ("s2s.aa\ns1s.bb\ns2s.bb\n", "3 free\n")
+    assert capsys.readouterr() == ("s2s.aa\ns1s.bb\ns2s.bb\n", "")
     api.unanswered = {"s3s.bb"}
     monkeypatch.setattr("sys.stdin", io.StringIO("s1s.aa\ns2s.aa\ns3s.bb\n"))
     cli.main(["check", "-", "--names"])
@@ -105,16 +105,21 @@ def test_names_goes_with_no_other_output(
 def test_search_shows_progress_on_a_terminal(
     api: FakeApi, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    api.tlds = [tld("aa", 5, 8)]
-    api.taken = {"s1s.aa"}
+    api.tlds = [tld("aa", 5, 8), tld("bb", 5, 8)]
+    api.taken = {"s1s.aa", "s1s.bb", "s2s.bb"}
     cli.main(["search", "s1s", "s2s"])
     assert capsys.readouterr().err == "1 free\n"
     monkeypatch.setattr("sys.stderr.isatty", lambda: True)
     cli.main(["search", "s1s", "s2s"])
     shown = capsys.readouterr()
-    assert "checked 0 of 2" in shown.err
-    assert "free: s2s.aa  8.00 EUR\n" in shown.err
-    assert "free:" not in shown.out
+    assert "checked 0 of 4, 0 free" in shown.err
+    assert ", 1 free" in shown.err
+    assert shown.err.endswith("\r\x1b[K1 free\n")
+    assert "s2s.aa" not in shown.err
+    assert shown.out.count("s2s.aa") == 1
+    for option in ["--json", "--names"]:
+        cli.main(["search", "s1s", "s2s", option])
+        assert capsys.readouterr().err == ""
 
 
 def test_price_of_an_extension_and_of_a_name(
