@@ -165,6 +165,7 @@ HELPERS = {
     "domains.set_nameservers",
     "domains.set_private_whois",
     "domains.to_unicode",
+    "tlds.cached_names",
 }
 
 

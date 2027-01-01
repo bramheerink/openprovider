@@ -9,6 +9,7 @@ from dataclasses import asdict, fields
 from .. import contracts, customers, operations
 from .._json import JsonObject, as_object
 from ..client import Change, Client
+from .completion import CONTACTS, remember
 from .output import (
     NO_COST,
     UNKNOWN_COST,
@@ -91,6 +92,7 @@ def cmd_api(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_contacts(client: Client, args: argparse.Namespace) -> None:
     rows = customers.list_customers(client)
+    remember(client, CONTACTS, {c.handle: c.company or c.name for c in rows})
     if args.json:
         return show_json([c.raw for c in rows])
     for c in rows:

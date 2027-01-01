@@ -23,7 +23,7 @@ your own credentials. It never changes anything.
 
 - The library does not know the command line tool. Outside `src/openprovider/cli`, nothing
   prints, asks, exits, or imports from `cli`. `tests/test_layers.py` checks that.
-- No dependencies: the standard library only.
+- No dependencies: the standard library only. `argcomplete` is optional, for the Tab key.
 - Never put credentials, real contact handles or auth codes in code, tests, issues or logs.
   Examples use `XX123456-NL`, `example.com` and `192.0.2.1`.
 - Write American English.

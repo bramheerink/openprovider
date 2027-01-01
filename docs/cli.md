@@ -3,6 +3,43 @@
 `openprovider --help` lists the commands, and `openprovider <command> --help` shows the options
 and an example.
 
+## The Tab key
+
+Press Tab to complete what you type; press it twice to see what fits there and what it is for:
+
+```console
+$ openprovider ns<Tab><Tab>
+nsgroup-add  create a nameserver group
+nsgroup-rm   remove a nameserver group
+nsgroup-set  replace the nameservers of a group
+nsgroups     list nameserver groups
+ns           show or set nameservers
+
+$ openprovider register example.li --owner <Tab><Tab>
+XX123456-NL  Example BV
+XX654321-NL  Ann Smith
+
+$ openprovider dns-add example.com A <Tab><Tab>
+<name>  www or www.example.com; @ is the zone itself
+```
+
+This needs the `argcomplete` package, which `uv tool install '.[completion]'` includes. Turn it on
+once; it works in the next terminal you open:
+
+```sh
+mkdir -p ~/.local/share/bash-completion/completions
+openprovider --completion bash > ~/.local/share/bash-completion/completions/openprovider
+```
+
+That needs the `bash-completion` package of your system. Without it, put
+`eval "$(openprovider --completion bash)"` in `~/.bashrc`. There are also scripts for `zsh` and
+`fish`.
+
+It also completes your own domains, zones, contact handles and nameserver groups, once you have
+listed them with `domains`, `zones`, `contacts` and `nsgroups`. Completing never contacts
+Openprovider: it uses what those commands left in `~/.cache/openprovider`, readable by you alone.
+Run them again to add new ones.
+
 ## Credentials
 
 1. In the Openprovider control panel, enable API access and whitelist the IP you

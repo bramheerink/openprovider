@@ -5,11 +5,13 @@ import sys
 
 from .. import dns, domains, preflight
 from ..client import Client
+from .completion import GROUPS, ZONES, remember
 from .output import NO_COST, readable, require, run_change, show_difference, show_json, show_line
 
 
 def cmd_zones(client: Client, args: argparse.Namespace) -> None:
     rows = dns.list_zones(client)
+    remember(client, ZONES, {z.name: z.type for z in rows})
     if args.json:
         return show_json([z.raw for z in rows])
     for z in rows:
@@ -76,6 +78,7 @@ def cmd_zone_rm(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_nsgroups(client: Client, args: argparse.Namespace) -> None:
     rows = dns.list_groups(client)
+    remember(client, GROUPS, {g.name: " ".join(g.nameservers) for g in rows})
     if args.json:
         return show_json([g.raw for g in rows])
     for g in rows:

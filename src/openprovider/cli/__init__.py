@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from typing import Final
 
 from ..errors import OpenproviderError
+from .completion import complete
 from .login import connect
 from .output import allow_any_encoding, printable, show_line
 from .parser import build_parser
@@ -30,7 +31,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(_Formatter("%(levelname)s %(message)s"))
     logging.basicConfig(handlers=[handler])
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    complete(parser)
+    args = parser.parse_args(argv)
     try:
         args.function(connect(args), args)
         sys.stdout.flush()

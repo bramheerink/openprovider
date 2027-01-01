@@ -9,6 +9,7 @@ from .. import api, domains, operations, preflight
 from .._json import JsonObject
 from ..client import Change, Client
 from ..errors import DnssecError
+from .completion import DOMAINS, remember
 from .output import (
     NO_COST,
     UNKNOWN_COST,
@@ -80,6 +81,8 @@ def cmd_trade(client: Client, args: argparse.Namespace) -> None:
 
 def cmd_domains(client: Client, args: argparse.Namespace) -> None:
     rows = domains.list_domains(client, args.pattern)
+    if not args.pattern:
+        remember(client, DOMAINS, {str(d.name): f"expires {d.expires}" for d in rows})
     if args.json:
         return show_json([d.raw for d in rows])
     for d in rows:
