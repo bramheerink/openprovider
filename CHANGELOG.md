@@ -3,6 +3,15 @@
 While the version starts with 0, a new minor version can break code and scripts. What breaks is
 listed first.
 
+## 0.9.0
+
+- **Breaking:** `search` has no price limit unless you give one. It used to skip extensions that
+  renew above 15 a year, also those in `--tld`, and then said `0 free` without checking a name.
+  Pass `--max-renew 15` to get that back.
+- `search` tells which extensions in `--tld` and which free names your price limit leaves out,
+  and which free names it leaves out because they are premium.
+- `search --register` shows the price in the question.
+
 ## 0.8.0
 
 - The library and the tool use `/v1`, as Openprovider switches off `/v1beta` on 30 June 2027.

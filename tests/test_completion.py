@@ -75,7 +75,7 @@ def test_second_tab_explains(press_tab: PressTab) -> None:
     lines = press_tab("openprovider nsgroup", SECOND_TAB)
     assert "nsgroup-rm   remove a nameserver group" in [line.rstrip() for line in lines]
     [line] = [x for x in press_tab("openprovider search x --max-", SECOND_TAB) if "renew" in x]
-    assert "(default: 15)" in line
+    assert "(default: no limit)" in line
 
 
 def test_explains_what_it_cannot_complete(press_tab: PressTab) -> None:

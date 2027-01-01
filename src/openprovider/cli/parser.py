@@ -16,7 +16,6 @@ from .help import ARGUMENTS, EXAMPLES, FIRST_USE, LOGIN, WARNINGS
 from .stdin import only_stdin
 
 DEFAULT_MAX_TLD_LENGTH: Final = 2
-DEFAULT_MAX_RENEW: Final = Decimal(15)
 EXIT_USAGE: Final = 2
 NAMESERVERS: Final = (
     "at least two, as in ns1.example.net; those in the domain itself need an address: "
@@ -121,7 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def add_find_commands(command: AddCommand) -> None:
-    p = command("search", find.cmd_search, "find free, short domains that stay cheap")
+    p = command("search", find.cmd_search, "find free, short domains and what they cost")
     p.add_argument(
         "patterns",
         nargs="+",
@@ -140,10 +139,11 @@ def add_find_commands(command: AddCommand) -> None:
     p.add_argument(
         "--max-renew",
         type=amount,
-        default=DEFAULT_MAX_RENEW,
-        help="highest yearly renewal price (default: %(default)s)",
+        help="highest yearly renewal price (default: no limit)",
     )
-    p.add_argument("--max-first-year", type=amount, help="highest price for the first year")
+    p.add_argument(
+        "--max-first-year", type=amount, help="highest price for the first year (default: no limit)"
+    )
     p.add_argument("--premium", action="store_true", help="include premium names")
     p.add_argument("--refresh", action="store_true", help="fetch the price list again")
     p.add_argument(

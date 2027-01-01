@@ -40,10 +40,17 @@ def check_register_options(args: argparse.Namespace) -> None:
     settings(args)
 
 
+def describe_price(offer: Offer) -> str:
+    renewal = f"renewal {offer.renew} a year" if offer.renew else "renewal unknown"
+    years = f", min. {offer.tld.min_years} years" if offer.tld.min_years > 1 else ""
+    return f"first year {offer.first_year}, {renewal}{years}"
+
+
 def choose(offers: Sequence[Offer]) -> list[Offer]:
     """The free names you want to register."""
     if len(offers) == 1:
-        return list(offers) if is_yes(ask(f"Register {offers[0].name}? [y/N] ")) else []
+        question = f"Register {offers[0].name} ({describe_price(offers[0])})? [y/N] "
+        return list(offers) if is_yes(ask(question)) else []
     by_name = {str(o.name): o for o in offers}
     answer = ask("Register which? Type the domain names, or Enter for none: ")
     wanted = dict.fromkeys(answer.lower().split())
@@ -107,7 +114,7 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
     show_line(f"{len(offers)} free", sys.stderr)
     if args.register and offers:
         for offer in choose(offers):
-            print(f"\n{offer.name}", file=sys.stderr)
+            print(f"\n{offer.name}: {describe_price(offer)}", file=sys.stderr)
             register(client, args, str(offer.name), offer.tld.min_years)
 
 
