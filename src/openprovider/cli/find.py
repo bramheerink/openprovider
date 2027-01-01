@@ -2,7 +2,7 @@
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from typing import Final
 
@@ -17,14 +17,18 @@ from .stdin import ask, is_yes, words
 CLEAR_LINE: Final = "\r\x1b[K"
 
 
-def show_progress(progress: Progress) -> None:
-    """A counter that stays on one line, with each free name above it."""
-    if progress.offer:
-        o = progress.offer
-        print(f"{CLEAR_LINE}free: {o.name}  {o.renew or 'renewal unknown'}", file=sys.stderr)
-    is_done = progress.checked == progress.total
-    counter = "" if is_done else f"checked {progress.checked} of {progress.total}"
-    print(f"{CLEAR_LINE}{counter}", end="", file=sys.stderr, flush=True)
+def progress_counter() -> Callable[[Progress], None]:
+    """A counter on one line, gone when the search is done. The names come after it, once."""
+    free = 0
+
+    def show(progress: Progress) -> None:
+        nonlocal free
+        free += progress.offer is not None
+        is_done = progress.checked == progress.total
+        counter = f"checked {progress.checked} of {progress.total}, {free} free"
+        print(f"{CLEAR_LINE}{'' if is_done else counter}", end="", file=sys.stderr, flush=True)
+
+    return show
 
 
 def check_names_option(args: argparse.Namespace) -> None:
@@ -76,6 +80,7 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
         max_first_year=args.max_first_year,
         include_premium=args.premium,
     )
+    shows_progress = sys.stderr.isatty() and not (args.json or args.names)
     try:
         offers = search(
             client,
@@ -84,7 +89,7 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
             args.max_checks,
             refresh=args.refresh,
             timeout=args.timeout,
-            on_progress=show_progress if sys.stderr.isatty() else None,
+            on_progress=progress_counter() if shows_progress else None,
         )
     except TooManyChecksError as e:
         raise ValueError(f"{e}, or allow more with --max-checks") from e
@@ -106,7 +111,7 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
     if args.names:
         for o in offers:
             show_line(str(o.name))
-        return show_line(f"{len(offers)} free", sys.stderr)
+        return
     if offers:
         show_line(f"{'DOMAIN':25} {'RENEWAL/YR':>14} {'FIRST YEAR':>14}")
     for o in offers:
