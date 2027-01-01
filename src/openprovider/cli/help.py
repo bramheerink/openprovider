@@ -116,5 +116,5 @@ ARGUMENTS: Final = {
     "state": "state or province, where addresses have one",
     "comments": "note that only you see",
     "method": "GET, POST, PUT or DELETE",
-    "path": "path after /v1beta/, as in domains/123",
+    "path": "path after /v1/, as in domains/123",
 }

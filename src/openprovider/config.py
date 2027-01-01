@@ -17,7 +17,7 @@ from . import _validate
 from ._files import write_private
 from .errors import ConfigError, MissingCredentialsError
 
-DEFAULT_API_URL: Final = "https://api.openprovider.eu/v1beta"
+DEFAULT_API_URL: Final = "https://api.openprovider.eu/v1"
 DEFAULT_IP: Final = "0.0.0.0"
 CREDENTIALS_FILE: Final = Path("~/.config/openprovider/credentials")
 CACHE_DIR: Final = Path("~/.cache/openprovider")
