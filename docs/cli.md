@@ -109,8 +109,17 @@ Prices are in your account's currency, exclude VAT, and are the ones for
 accounts **with an Openprovider membership**. Without one you pay more:
 `openprovider tld li` shows both, as `reseller_price` (member) and `create_price`.
 
-The price list takes the API about 20 seconds and is then cached for a day;
-`--refresh` fetches it again. Availability and first-year prices are always live.
+The price list of all extensions takes the API about 20 seconds and is then cached for an hour;
+`--refresh` fetches it again. Availability, first-year prices, and the prices of extensions in
+`--tld` are always live.
+
+To see what every extension costs, without searching for a name:
+
+```sh
+openprovider prices --limit 20                   # cheapest renewal first, always live
+openprovider prices --sort tld                   # or --sort first-year
+openprovider prices --max-tld-length 2 --max-renew 10 --json
+```
 
 ## All commands
 

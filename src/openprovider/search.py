@@ -109,8 +109,9 @@ def search(
 ) -> list[Offer]:
     """Free domains that meet the criteria, cheapest renewal first.
 
-    Extensions are filtered on price before any availability check. Renewal prices can
-    be a day old unless refresh is set; availability and first-year prices are live.
+    Extensions are filtered on price before any availability check. Renewal prices can be
+    an hour old, unless refresh is set or criteria.tlds names the extensions; availability
+    and first-year prices are live.
     Logged as a warning: names the API gave no answer about within timeout seconds, free
     premium names that are left out, and what a price limit leaves out of criteria.tlds.
     on_progress is called before the first check and after each one, in the calling thread.
@@ -123,13 +124,6 @@ def search(
     if unknown:
         raise InvalidInputError(f"Openprovider does not sell: {', '.join(sorted(unknown))}")
     tlds = {t.name: t for t in select_tlds(listed, criteria)}
-    if chosen:
-        too_expensive = [
-            f".{t.name} ({t.yearly_renewal or 'price unknown'})"
-            for t in listed
-            if not _within(t.yearly_renewal, criteria.max_renew)
-        ]
-        _warn(f"skipped, renewal above {criteria.max_renew} a year, %d: %s", too_expensive)
     count = len(names) * len(tlds)
     if count > max_checks:
         raise TooManyChecksError(
@@ -152,6 +146,13 @@ def search(
     if on_progress:
         on_progress(Progress(0, count))
     checked = check_domain(client, wanted, timeout=timeout, on_result=add)
+    if chosen:
+        too_expensive = [
+            f".{t.name} ({t.yearly_renewal or 'price unknown'})"
+            for t in listed
+            if not _within(t.yearly_renewal, criteria.max_renew)
+        ]
+        _warn(f"skipped, renewal above {criteria.max_renew} a year, %d: %s", too_expensive)
     for problem, text in PROBLEM_TEXTS.items():
         _warn(text, [str(a.name) for a in checked if a.problem is problem])
     free = [a for a in checked if a.is_free]

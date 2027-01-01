@@ -12,7 +12,7 @@ from .errors import UnexpectedResponseError
 from .money import Price, parse_price
 
 TLD_CACHE: Final = "tlds.json"
-TLD_MAX_AGE_SECONDS: Final = 24 * 3600
+TLD_MAX_AGE_SECONDS: Final = 3600
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,11 @@ class Tld:
     def yearly_renewal(self) -> Price | None:
         return self.renew_price and self.renew_price.per_year(self.min_years)
 
+    @property
+    def yearly_first(self) -> Price | None:
+        """What the first year costs with a membership."""
+        return self.member_price and self.member_price.per_year(self.min_years)
+
 
 def _parse(raw: JsonObject) -> Tld:
     prices = get_object(raw, "prices")
@@ -52,17 +57,16 @@ def _parse(raw: JsonObject) -> Tld:
 def list_tlds(client: Client, names: Sequence[str] = (), *, refresh: bool = False) -> list[Tld]:
     """All active extensions, or only those named.
 
-    Fetching all of them takes the API about 20 seconds, so the list is cached for a
-    day. refresh=True fetches it again.
+    Fetching all of them takes the API about 20 seconds, so that list is cached for an
+    hour; refresh=True fetches it again. Named extensions are always fetched.
     """
     names = [_validate.extension(name) for name in names]
     params: JsonObject = {"with_price": True, "with_restrictions": True, "status": "ACT"}
-    cached = None if refresh else client.read_cache(TLD_CACHE, TLD_MAX_AGE_SECONDS)
-    if isinstance(cached, list):
-        tlds = [_parse(as_object(r)) for r in cached]
-        return [t for t in tlds if not names or t.name in names]
     if names:
         return [_parse(r) for r in client.list_all("tlds", {**params, "extensions": names})]
+    cached = None if refresh else client.read_cache(TLD_CACHE, TLD_MAX_AGE_SECONDS)
+    if isinstance(cached, list):
+        return [_parse(as_object(r)) for r in cached]
     rows = client.list_all("tlds", params)
     client.write_cache(TLD_CACHE, rows)
     return [_parse(r) for r in rows]

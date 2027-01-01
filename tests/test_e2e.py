@@ -63,6 +63,7 @@ READS = [
     Read("check s2s.aa", "free"),
     Read("price s2s.aa", "renewal 5.00 EUR"),
     Read("requirements aa", "legal_type (required) Legal type"),
+    Read("prices", ".aa"),
     Read("tld aa", "name: aa\n"),
     Read("domains", "example.com"),
     Read("domain example.com", "comments: details\n"),

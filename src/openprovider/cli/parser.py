@@ -189,6 +189,13 @@ def add_find_commands(command: AddCommand) -> None:
         help="example.li for that exact name, which can be premium; li or .co.uk for the "
         "normal price of an extension; - reads them from stdin",
     )
+    p = command("prices", find.cmd_prices, "the live price list of all extensions")
+    p.add_argument(
+        "--sort", choices=find.PRICE_ORDERS, default="renewal", help="default: %(default)s"
+    )
+    p.add_argument("--limit", type=positive, metavar="N", help="show only the first N")
+    p.add_argument("--max-renew", type=amount, help="highest yearly renewal price")
+    p.add_argument("--max-tld-length", type=positive, help="longest extension to show")
     p = command("tld", find.cmd_tld, "extension details and prices")
     p.add_argument("tld")
     p = command("requirements", find.cmd_requirements, "extra data an extension asks for")

@@ -4,19 +4,36 @@ import argparse
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict
+from decimal import Decimal
 from typing import Final
 
 from .. import _validate, additional_data, domains, tlds
 from ..client import Client
 from ..errors import InvalidInputError
-from ..search import Criteria, Offer, Progress, TooManyChecksError, search
+from ..search import Criteria, Offer, Progress, TooManyChecksError, search, select_tlds
 from .domain import register, settings
 from .output import readable, show_json, show_line, show_object
 from .stdin import ask, is_yes, words
 
 CLEAR_LINE: Final = "\r\x1b[K"
+GETTING_PRICES: Final = "getting the prices, this can take 20 seconds"
 EXTENSIONS_IN_SUMMARY: Final = 5
+PRICE_ORDERS: Final = ("renewal", "first-year", "tld")
+
+
+@contextmanager
+def waiting(text: str, *, is_shown: bool) -> Iterator[None]:
+    """Show text on a terminal until the work is done."""
+    if not (is_shown and sys.stderr.isatty()):
+        yield
+        return
+    print(text, end="", file=sys.stderr, flush=True)
+    try:
+        yield
+    finally:
+        print(CLEAR_LINE, end="", file=sys.stderr, flush=True)
 
 
 def progress_counter() -> Callable[[Progress], None]:
@@ -95,17 +112,19 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
         max_first_year=args.max_first_year,
         include_premium=args.premium,
     )
-    shows_progress = sys.stderr.isatty() and not (args.json or args.names)
+    patterns = words(args.patterns)
+    is_for_people = not (args.json or args.names)
     try:
-        offers = search(
-            client,
-            words(args.patterns),
-            criteria,
-            args.max_checks,
-            refresh=args.refresh,
-            timeout=args.timeout,
-            on_progress=progress_counter() if shows_progress else None,
-        )
+        with waiting(GETTING_PRICES, is_shown=is_for_people):
+            offers = search(
+                client,
+                patterns,
+                criteria,
+                args.max_checks,
+                refresh=args.refresh,
+                timeout=args.timeout,
+                on_progress=progress_counter() if is_for_people and sys.stderr.isatty() else None,
+            )
     except TooManyChecksError as e:
         raise ValueError(f"{e}, or allow more with --max-checks") from e
     found = offers
@@ -226,6 +245,41 @@ def cmd_price(client: Client, args: argparse.Namespace) -> None:
         )
     for domain, quote in quotes.items():
         show_line(describe_quote(domain, quote) + readable(domain))
+
+
+def tld_as_json(tld: tlds.Tld) -> dict[str, object]:
+    price = tld.renew_price or tld.member_price
+    return {
+        "tld": tld.name,
+        "renew": str(tld.yearly_renewal.amount) if tld.yearly_renewal else None,
+        "first_year": str(tld.yearly_first.amount) if tld.yearly_first else None,
+        "currency": price.currency if price else None,
+        "min_years": tld.min_years,
+        "restrictions": tld.restrictions,
+    }
+
+
+def cmd_prices(client: Client, args: argparse.Namespace) -> None:
+    with waiting(GETTING_PRICES, is_shown=not args.json):
+        found = tlds.list_tlds(client, refresh=True)
+    criteria = Criteria(max_tld_length=args.max_tld_length, max_renew=args.max_renew)
+    # Cheapest renewal first, which stays the order of extensions with the same first year.
+    shown = select_tlds(found, criteria)
+    if args.sort == "tld":
+        shown.sort(key=lambda t: t.name)
+    elif args.sort == "first-year":
+        shown.sort(key=lambda t: t.yearly_first.amount if t.yearly_first else Decimal("Infinity"))
+    shown = shown[: args.limit]
+    if args.json:
+        return show_json([tld_as_json(t) for t in shown])
+    show_line(f"{'EXTENSION':25} {'RENEWAL/YR':>14} {'FIRST YEAR':>14}")
+    for t in shown:
+        years = f"min. {t.min_years} years" if t.min_years > 1 else ""
+        renewal, first = t.yearly_renewal or "unknown", t.yearly_first or "unknown"
+        show_line(
+            f"{'.' + t.name:25} {renewal!s:>14} {first!s:>14}  {years}".rstrip() + readable(t.name)
+        )
+    show_line(f"{len(shown)} of {len(found)} extensions, sorted on {args.sort}", sys.stderr)
 
 
 def cmd_tld(client: Client, args: argparse.Namespace) -> None:

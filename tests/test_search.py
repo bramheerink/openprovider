@@ -255,8 +255,15 @@ def test_price_list_is_cached_until_refresh(api: FakeApi, client: Client) -> Non
     list_tlds(client)
     api.tlds = [tld("cc", 5, 5)]
     assert [t.name for t in list_tlds(client)] == ["aa", "bb"]
-    assert [t.name for t in list_tlds(client, ["bb"])] == ["bb"]
     assert [t.name for t in list_tlds(client, refresh=True)] == ["cc"]
+
+
+def test_named_extensions_have_live_prices(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    list_tlds(client)
+    api.tlds = [tld("aa", 5, 9)]
+    [offer] = search(client, ["s2s"], Criteria(tlds=("aa",)))
+    assert str(offer.renew) == "9.00 EUR"
 
 
 def test_named_extensions_do_not_fill_the_cache(api: FakeApi, client: Client) -> None:
