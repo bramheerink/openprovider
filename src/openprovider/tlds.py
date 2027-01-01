@@ -5,11 +5,12 @@ import math
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from itertools import batched
 from typing import Final
 
 from . import _validate
 from ._json import JsonObject, as_object, get_int, get_object, get_str, get_strings
-from .client import Client
+from .client import MAX_PARALLEL_REQUESTS, Client
 from .errors import ApiError, AuthenticationError, TransportError, UnexpectedResponseError
 from .money import Price, parse_price
 
@@ -20,6 +21,7 @@ RENEW_YEARS: Final = "renew_years"
 NAME_TO_PRICE: Final = "qzvtest8"
 """The API only gives the price of a name; this one is not premium anywhere."""
 MAX_PARALLEL_PRICES: Final = 24
+NAMES_PER_REQUEST: Final = 50  # with 900 the address is too long
 PRICE_TIMEOUT_SECONDS: Final = 10
 
 log = logging.getLogger("openprovider")
@@ -109,7 +111,14 @@ def list_tlds(client: Client, names: Sequence[str] = (), *, refresh: bool = Fals
     names = [_validate.extension(name) for name in names]
     params: JsonObject = {"with_price": True, "with_restrictions": True, "status": "ACT"}
     if names:
-        rows = client.list_all("tlds", {**params, "extensions": names})
+        client.ensure_login()
+
+        def fetch(group: Sequence[str]) -> list[JsonObject]:
+            return client.list_all("tlds", {**params, "extensions": list(group)})
+
+        with ThreadPoolExecutor(MAX_PARALLEL_REQUESTS) as pool:
+            groups = pool.map(fetch, batched(dict.fromkeys(names), NAMES_PER_REQUEST))
+            rows = [row for group in groups for row in group]
         return [_parse(r) for r in _add_renew_years(client, rows)]
     cached = None if refresh else client.read_cache(TLD_CACHE, TLD_MAX_AGE_SECONDS)
     if isinstance(cached, list):

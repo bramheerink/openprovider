@@ -3,6 +3,12 @@
 While the version starts with 0, a new minor version can break code and scripts. What breaks is
 listed first.
 
+## 0.11.0
+
+- `search` has the prices in 6 to 10 seconds instead of 20 to 35. It looks in Openprovider's public
+  price sheet which extensions can meet your limits, and fetches only the prices of those.
+- **Fixed:** hundreds of extensions in `--tld` gave the error `414 Request-URI Too Large`.
+
 ## 0.10.2
 
 - **Fixed:** the renewal price of `.as`, `.pa`, `.com.pa`, `.com.bd`, `.com.bs`, `.com.cw`,
