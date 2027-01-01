@@ -26,6 +26,7 @@ EXAMPLES: Final = {
     "search": "openprovider search 's?s' go2 --max-renew 10",
     "check": "openprovider check example.nl example.eu",
     "price": "openprovider price li example.li",
+    "prices": "openprovider prices --sort renewal --limit 20",
     "tld": "openprovider tld li",
     "requirements": "openprovider requirements ca",
     "register": "openprovider register example.li --owner XX123456-NL --max-renew 10 --dry-run",

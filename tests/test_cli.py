@@ -168,6 +168,45 @@ def test_price_of_an_extension_and_of_a_name(
     assert "no price for the extension .nosuch" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ("", "cc aa bb dd"),
+        ("--sort tld", "aa bb cc dd"),
+        ("--sort first-year", "bb dd aa cc"),
+        ("--limit 2", "cc aa"),
+        ("--max-renew 8", "cc aa"),
+    ],
+)
+def test_price_list(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], options: str, expected: str
+) -> None:
+    api.tlds = [
+        tld("aa", 10, 16, min_years=2),
+        tld("bb", 1, 30),
+        tld("cc", 9, 6),
+        tld("dd", 2, None),
+    ]
+    cli.main(["prices", *options.split()])
+    lines = capsys.readouterr().out.splitlines()[1:]
+    assert [line.split()[0] for line in lines] == [f".{name}" for name in expected.split()]
+    cli.main(["prices", "--json", *options.split()])
+    assert [r["tld"] for r in json.loads(capsys.readouterr().out)] == expected.split()
+
+
+def test_price_list_is_live_and_per_year(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+    api.tlds = [tld("aa", 1, 1)]
+    cli.main(["prices"])
+    api.tlds = [tld("aa", 10, 16, min_years=2)]
+    capsys.readouterr()
+    cli.main(["prices"])
+    shown = capsys.readouterr()
+    assert shown.out.splitlines()[1].split() == [
+        ".aa", "8.00", "EUR", "5.00", "EUR", "min.", "2", "years",
+    ]  # fmt: skip
+    assert shown.err == "1 of 1 extensions, sorted on renewal\n"
+
+
 def test_remove_record_without_ttl(api: FakeApi) -> None:
     cli.main(["-y", "dns-rm", "example.com", "TXT", "@", "hello"])
     records = {"remove": [{"type": "TXT", "value": '"hello"', "name": ""}]}

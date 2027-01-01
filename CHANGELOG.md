@@ -7,6 +7,10 @@ listed first.
 
 - `search` ends with the extensions that have the cheapest renewal, as the top of a long table
   has scrolled away.
+- `openprovider prices` is the live price list of all extensions, sorted on renewal, first year or
+  name.
+- Prices in a search are an hour old at most, instead of a day, and live for extensions in
+  `--tld`.
 - `search --limit 20` shows only the 20 names with the cheapest renewal.
 
 ## 0.9.1
