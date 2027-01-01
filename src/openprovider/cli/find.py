@@ -18,12 +18,11 @@ CLEAR_LINE: Final = "\r\x1b[K"
 
 
 def show_progress(progress: Progress) -> None:
-    """A counter that stays on one line, with each free name above it."""
-    if progress.offer:
-        o = progress.offer
-        print(f"{CLEAR_LINE}free: {o.name}  {o.renew or 'renewal unknown'}", file=sys.stderr)
+    """A counter that stays on one line and disappears when done."""
     is_done = progress.checked == progress.total
-    counter = "" if is_done else f"checked {progress.checked} of {progress.total}"
+    counter = (
+        "" if is_done else f"checked {progress.checked} of {progress.total}, {progress.free} free"
+    )
     print(f"{CLEAR_LINE}{counter}", end="", file=sys.stderr, flush=True)
 
 

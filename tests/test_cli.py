@@ -112,9 +112,11 @@ def test_search_shows_progress_on_a_terminal(
     monkeypatch.setattr("sys.stderr.isatty", lambda: True)
     cli.main(["search", "s1s", "s2s"])
     shown = capsys.readouterr()
-    assert "checked 0 of 2" in shown.err
-    assert "free: s2s.aa  8.00 EUR\n" in shown.err
+    assert "checked 0 of 2, 0 free" in shown.err
+    assert "checked 2 of 2" not in shown.err
+    assert "free:" not in shown.err
     assert "free:" not in shown.out
+    assert "s2s.aa" in shown.out
 
 
 def test_price_of_an_extension_and_of_a_name(

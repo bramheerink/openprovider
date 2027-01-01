@@ -68,6 +68,8 @@ class Progress:
     total: int
     offer: Offer | None = None
     """The name checked last, if it is free and meets the criteria."""
+    free: int = 0
+    """How many free names meeting the criteria have been found so far."""
 
 
 def expand(pattern: str, max_names: int = MAX_CHECKS) -> list[str]:
@@ -147,10 +149,10 @@ def search(
         if offer:
             offers.append(offer)
         if on_progress:
-            on_progress(Progress(checks, count, offer))
+            on_progress(Progress(checks, count, offer, free=len(offers)))
 
     if on_progress:
-        on_progress(Progress(0, count))
+        on_progress(Progress(0, count, free=0))
     checked = check_domain(client, wanted, timeout=timeout, on_result=add)
     for problem, text in PROBLEM_TEXTS.items():
         _warn(text, [str(a.name) for a in checked if a.problem is problem])
