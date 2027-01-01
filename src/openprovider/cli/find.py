@@ -18,7 +18,8 @@ from .output import readable, show_json, show_line, show_object
 from .stdin import ask, is_yes, words
 
 CLEAR_LINE: Final = "\r\x1b[K"
-GETTING_PRICES: Final = "getting the prices, this can take 30 seconds"
+GETTING_PRICES: Final = "getting the prices"
+GETTING_ALL_PRICES: Final = f"{GETTING_PRICES}, this can take 30 seconds"
 EXTENSIONS_IN_SUMMARY: Final = 5
 PRICE_ORDERS: Final = ("renewal", "first-year", "tld")
 
@@ -262,7 +263,7 @@ def tld_as_json(tld: tlds.Tld) -> dict[str, object]:
 
 
 def cmd_prices(client: Client, args: argparse.Namespace) -> None:
-    with waiting(GETTING_PRICES, is_shown=not args.json):
+    with waiting(GETTING_ALL_PRICES, is_shown=not args.json):
         found = tlds.list_tlds(client, refresh=True)
     criteria = Criteria(max_tld_length=args.max_tld_length, max_renew=args.max_renew)
     # Cheapest renewal first, which stays the order of extensions with the same first year.

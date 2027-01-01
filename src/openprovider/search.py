@@ -8,15 +8,19 @@ from decimal import Decimal
 from itertools import product
 from typing import Final
 
-from . import _validate
+from . import _validate, sheet
 from .client import TIMEOUT_SECONDS, Client
+from .config import DEFAULT_API_URL
 from .domains import Availability, DomainName, Problem, check_domain, parse_domain
-from .errors import InvalidInputError
+from .errors import InvalidInputError, TransportError, UnexpectedResponseError
 from .money import Price
-from .tlds import Tld, list_tlds
+from .tlds import Tld, is_price_list_cached, list_tlds
 
 MAX_CHECKS: Final = 1000
 MAX_NAMES_SHOWN: Final = 10
+SHEET_MARGIN: Final = Decimal("1.5")
+"""The sheet is in euros and can be a day old. This leaves room for a price that went down,
+and for an account in pounds; in other currencies the amounts are higher."""
 PROBLEM_TEXTS: Final = {
     Problem.CALLS_LIMIT: "not checked, the limit of Openprovider was reached; "
     "ask again in a minute about %d: %s",
@@ -97,6 +101,37 @@ def select_tlds(tlds: Iterable[Tld], criteria: Criteria) -> list[Tld]:
     return sorted(filter(fits, tlds), key=lambda t: (_sort_amount(t.yearly_renewal), t.name))
 
 
+def _candidates(client: Client, criteria: Criteria) -> list[str] | None:
+    """Extensions that may meet the criteria, or None to look at all of them."""
+    limit = criteria.max_renew
+    if criteria.max_tld_length is None and limit is None:
+        return None
+    if client.config.api_url != DEFAULT_API_URL:  # the sheet is about the real prices
+        return None
+    try:
+        lowest = sheet.fetch_lowest_renewals()
+    except (TransportError, UnexpectedResponseError) as e:
+        log.info("%s; fetching all prices from the API", e)
+        return None
+    return [
+        name
+        for name, renewal in lowest.items()
+        if (criteria.max_tld_length is None or len(name) <= criteria.max_tld_length)
+        and (limit is None or renewal <= limit * SHEET_MARGIN)
+    ]
+
+
+def _list_tlds(client: Client, criteria: Criteria, *, refresh: bool) -> list[Tld]:
+    """At least the extensions that meet the criteria, with their prices."""
+    if criteria.tlds:
+        return list_tlds(client, criteria.tlds)
+    if refresh or not is_price_list_cached(client):
+        names = _candidates(client, criteria)
+        if names is not None:
+            return list_tlds(client, names) if names else []
+    return list_tlds(client, refresh=refresh)
+
+
 def search(
     client: Client,
     patterns: Sequence[str],
@@ -109,9 +144,10 @@ def search(
 ) -> list[Offer]:
     """Free domains that meet the criteria, cheapest renewal first.
 
-    Extensions are filtered on price before any availability check. Renewal prices can be
-    an hour old, unless refresh is set or criteria.tlds names the extensions; availability
-    and first-year prices are live.
+    Extensions are filtered on price before any availability check. Openprovider's public
+    price sheet tells which can meet the criteria, so that only their prices are fetched.
+    Renewal prices can be an hour old, unless refresh is set or criteria.tlds names the
+    extensions; availability and first-year prices are live.
     Logged as a warning: names the API gave no answer about within timeout seconds, free
     premium names that are left out, and what a price limit leaves out of criteria.tlds.
     on_progress is called before the first check and after each one, in the calling thread.
@@ -119,7 +155,7 @@ def search(
     _validate.timeout(timeout)
     names = list(dict.fromkeys(n for p in patterns for n in expand(p, max_checks)))
     chosen = [_validate.extension(t) for t in criteria.tlds]
-    listed = list_tlds(client, chosen, refresh=refresh)
+    listed = _list_tlds(client, criteria, refresh=refresh)
     unknown = set(chosen) - {t.name for t in listed}
     if unknown:
         raise InvalidInputError(f"Openprovider does not sell: {', '.join(sorted(unknown))}")

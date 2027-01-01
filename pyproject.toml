@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "openprovider"
-version = "0.10.2"
+version = "0.11.0"
 description = "Python library and command line tool for the Openprovider REST API"
 readme = "README.md"
 license = "MIT"

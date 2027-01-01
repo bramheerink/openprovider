@@ -109,9 +109,13 @@ Prices are in your account's currency, exclude VAT, and are the ones for
 accounts **with an Openprovider membership**. Without one you pay more:
 `openprovider tld li` shows both, as `reseller_price` (member) and `create_price`.
 
-The price list of all extensions takes 20 to 35 seconds and is then cached for an hour;
-`--refresh` fetches it again. Availability, first-year prices, and the prices of extensions in
-`--tld` are always live.
+To be quick, `search` first looks in Openprovider's
+[public price sheet](https://docs.google.com/spreadsheets/d/1Kb33fSbkeQUfBynC5ofRXGMCxtq9ylAJ4GggW2RPHAk)
+which extensions can meet your limits, and fetches only the prices of those. That sheet is a day
+old at most and is never used for a price you see. The names you look for are not sent to Google.
+Without the sheet, `search` fetches the price list of all extensions, which takes 20 to 35
+seconds and is then cached for an hour; `--refresh` skips that cache. Availability and
+first-year prices are always live.
 
 To see what every extension costs, without searching for a name:
 
