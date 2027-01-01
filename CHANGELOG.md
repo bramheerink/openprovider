@@ -3,6 +3,12 @@
 While the version starts with 0, a new minor version can break code and scripts. What breaks is
 listed first.
 
+## 0.10.0
+
+- `search` ends with the extensions that have the cheapest renewal, as the top of a long table
+  has scrolled away.
+- `search --limit 20` shows only the 20 names with the cheapest renewal.
+
 ## 0.9.1
 
 - **Fixed:** on a terminal, `search` showed every free name twice. While it searches there is now

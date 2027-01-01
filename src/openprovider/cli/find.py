@@ -2,7 +2,8 @@
 
 import argparse
 import sys
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict
 from typing import Final
 
@@ -15,6 +16,7 @@ from .output import readable, show_json, show_line, show_object
 from .stdin import ask, is_yes, words
 
 CLEAR_LINE: Final = "\r\x1b[K"
+EXTENSIONS_IN_SUMMARY: Final = 5
 
 
 def progress_counter() -> Callable[[Progress], None]:
@@ -49,6 +51,19 @@ def check_register_options(args: argparse.Namespace) -> None:
     if args.json or not sys.stdin.isatty():
         raise ValueError("--register asks what to register, so it needs a terminal and no --json")
     settings(args)
+
+
+def summary(offers: Sequence[Offer], shown: int) -> Iterator[str]:
+    """What to know after a long table, whose best lines have scrolled away."""
+    count = f"{len(offers)} free" + (f", {shown} shown" if shown < len(offers) else "")
+    yield count + (", cheapest renewal first" if shown > 1 else "")
+    # Offers come cheapest renewal first, so the extensions do too.
+    names = Counter((o.tld.name, o.renew) for o in offers if o.renew)
+    if len(names) > 1:
+        cheapest = list(names.items())[:EXTENSIONS_IN_SUMMARY]
+        yield "cheapest renewal: " + ", ".join(
+            f".{tld} {renew} ({n} {'name' if n == 1 else 'names'})" for (tld, renew), n in cheapest
+        )
 
 
 def describe_price(offer: Offer) -> str:
@@ -93,6 +108,8 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
         )
     except TooManyChecksError as e:
         raise ValueError(f"{e}, or allow more with --max-checks") from e
+    found = offers
+    offers = found[: args.limit]
     if args.json:
         return show_json(
             [
@@ -128,7 +145,8 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
         print("\nConditions:")
     for name, restrictions in restricted.items():
         show_line(f"  .{name}: {' '.join(restrictions)}")
-    show_line(f"{len(offers)} free", sys.stderr)
+    for line in summary(found, len(offers)):
+        show_line(line, sys.stderr)
     if args.register and offers:
         for offer in choose(offers):
             print(f"\n{offer.name}: {describe_price(offer)}", file=sys.stderr)
