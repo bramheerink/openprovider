@@ -166,6 +166,7 @@ HELPERS = {
     "domains.set_private_whois",
     "domains.to_unicode",
     "tlds.cached_names",
+    "tlds.is_price_list_cached",
 }
 
 
