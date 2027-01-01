@@ -73,26 +73,27 @@ Settings are used in this order:
 
 The file is written with mode 600. When others can read a password in it, you get a warning.
 
-## Find a short, cheap domain
+## Find a short domain
 
 ```sh
-openprovider search s2s                          # two-letter extensions, renewal up to 15 a year
+openprovider search s2s                          # two-letter extensions, cheapest renewal first
 openprovider search 's?s' --tld li nl            # ? is a letter, # a digit, * either
 openprovider search s2s go2 --max-renew 10 --max-first-year 10
 openprovider search s2s --max-tld-length 3       # also .com, .net, .org, ...
 openprovider search s2s --json
 ```
 
-Results are filtered and sorted on the **renewal** price, so a 0.99 first year that
-renews at 30 does not show up. Extensions are filtered on price before availability is
-checked. Premium names are left out unless you pass `--premium`; their renewal price is
+Results are sorted on the **renewal** price, so a 0.99 first year that renews at 30 is not on
+top. There is no price limit unless you give one: `--max-renew 15` skips extensions that cost
+more, before availability is checked, and tells which of those in `--tld` it skipped. Free
+premium names are left out with a warning unless you pass `--premium`; their renewal price is
 shown as unknown, `openprovider price` looks it up. To register one, agree to its price
 with `openprovider register ... --accept-premium 250`. Without the exact price nothing is sent,
 also not with `-y`; the same goes for `transfer`, `trade`, `renew` and `restore`.
 `openprovider api` and `raw` send what you give them, without this check.
 
-To register what you find, add `--register` and an owner. It asks which names you want, then
-checks and shows the cost of each, and asks again before it pays, unless you pass `-y`:
+To register what you find, add `--register` and an owner. It shows the prices and asks which
+names you want, then checks each name and asks again before it pays, unless you pass `-y`:
 
 ```sh
 openprovider search s2s --register --owner XX123456-NL --privacy

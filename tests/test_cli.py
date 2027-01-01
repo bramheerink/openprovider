@@ -33,12 +33,41 @@ def environment(api: FakeApi, tmp_path: object, monkeypatch: pytest.MonkeyPatch)
 
 def test_search_output(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
     api.tlds = [tld("aa", 0.99, 30), tld("bb", 9, 8)]
-    cli.main(["search", "s2s"])
-    assert capsys.readouterr().out.splitlines()[1].split() == [
-        "s2s.bb", "8.00", "EUR", "9.00", "EUR",
-    ]  # fmt: skip
-    cli.main(["--json", "search", "s2s", "--max-renew", "30,50"])
+    cli.main(["search", "s2s", "--max-renew", "8,50"])
+    assert capsys.readouterr().out.splitlines()[1:] == [
+        "s2s.bb                          8.00 EUR       9.00 EUR"
+    ]
+    cli.main(["--json", "search", "s2s"])
     assert [r["domain"] for r in json.loads(capsys.readouterr().out)] == ["s2s.bb", "s2s.aa"]
+
+
+def test_search_has_no_price_limit_of_its_own(
+    api: FakeApi, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api.tlds = [tld("aa", 392.82, 392.82)]
+    cli.main(["search", "s2s", "--tld", "aa"])
+    assert "s2s.aa" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("years", "question"),
+    [
+        (1, "Register s2s.aa (first year 5.00 EUR, renewal 8.00 EUR a year)? [y/N] "),
+        (2, "Register s2s.aa (first year 2.50 EUR, renewal 4.00 EUR a year, min. 2 years)? [y/N] "),
+    ],
+)
+def test_question_to_register_has_the_price(
+    api: FakeApi,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    years: int,
+    question: str,
+) -> None:
+    api.tlds = [tld("aa", 5, 8, min_years=years)]
+    type_in(monkeypatch, "n\n")
+    cli.main([*REGISTER, "--tld", "aa"])
+    assert question in capsys.readouterr().err
+    assert api.writes == []
 
 
 def test_search_shows_progress_on_a_terminal(

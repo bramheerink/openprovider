@@ -1,4 +1,5 @@
 import time
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -49,6 +50,39 @@ def test_premium_names(api: FakeApi, client: Client) -> None:
     assert names(client, ["ab"], Criteria()) == []
     [offer] = search(client, ["ab"], Criteria(include_premium=True))
     assert offer.renew is None
+
+
+def test_what_is_left_out_is_reported(
+    api: FakeApi, client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    two_years = tld("bb", 100, 10, min_years=2)
+    api.tlds = [tld("aa", 5, 5), two_years, tld("cc", 5, 392.82), tld("dd", 5, None)]
+    api.premium = {"ab.aa"}
+    everything = Criteria(max_renew=Decimal(15), max_first_year=Decimal(10))
+    named = replace(everything, tlds=("aa", "bb", "cc", "dd"))
+    assert names(client, ["ab"], named) == []
+    assert caplog.messages == [
+        "skipped, renewal above 15 a year, 2: .cc (392.82 EUR) .dd (price unknown)",
+        "free but premium, left out, 1: ab.aa",
+        "free but first year above 10, left out, 1: ab.bb (50.00 EUR)",
+    ]
+    caplog.clear()
+    # Without named extensions, leaving out the expensive ones is what the limit is for.
+    assert names(client, ["cd"], everything) == ["cd.aa"]
+    assert caplog.messages == []
+
+
+def test_free_name_without_a_price_is_reported(
+    api: FakeApi,
+    client: Client,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    api.tlds = [tld("aa", 5, 5)]
+    answer = {"code": 0, "data": {"results": [{"domain": "ab.aa", "status": "free"}]}}
+    monkeypatch.setattr(api, "check", lambda _: (200, answer))
+    assert names(client, ["ab"], Criteria()) == []
+    assert caplog.messages == ["free but without a price, left out, 1: ab.aa"]
 
 
 def test_search_is_bounded(api: FakeApi, client: Client) -> None:

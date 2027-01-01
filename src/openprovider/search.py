@@ -1,4 +1,4 @@
-"""Find free domains that are short and stay cheap after the first year."""
+"""Find free domains, with what they cost in the first year and after it."""
 
 import logging
 import string
@@ -38,7 +38,7 @@ class TooManyChecksError(InvalidInputError):
 
 @dataclass(frozen=True)
 class Criteria:
-    """Which extensions qualify. Prices are yearly, excluding VAT."""
+    """Which extensions qualify. Prices are yearly, excluding VAT; None means no limit."""
 
     tlds: tuple[str, ...] = ()
     """Only these extensions; empty means all."""
@@ -111,7 +111,8 @@ def search(
 
     Extensions are filtered on price before any availability check. Renewal prices can
     be a day old unless refresh is set; availability and first-year prices are live.
-    Names the API gave no answer about within timeout seconds are logged as a warning.
+    Logged as a warning: names the API gave no answer about within timeout seconds, free
+    premium names that are left out, and what a price limit leaves out of criteria.tlds.
     on_progress is called before the first check and after each one, in the calling thread.
     """
     _validate.timeout(timeout)
@@ -122,6 +123,13 @@ def search(
     if unknown:
         raise InvalidInputError(f"Openprovider does not sell: {', '.join(sorted(unknown))}")
     tlds = {t.name: t for t in select_tlds(listed, criteria)}
+    if chosen:
+        too_expensive = [
+            f".{t.name} ({t.yearly_renewal or 'price unknown'})"
+            for t in listed
+            if not _within(t.yearly_renewal, criteria.max_renew)
+        ]
+        _warn(f"skipped, renewal above {criteria.max_renew} a year, %d: %s", too_expensive)
     count = len(names) * len(tlds)
     if count > max_checks:
         raise TooManyChecksError(
@@ -145,11 +153,29 @@ def search(
         on_progress(Progress(0, count))
     checked = check_domain(client, wanted, timeout=timeout, on_result=add)
     for problem, text in PROBLEM_TEXTS.items():
-        if names := [str(a.name) for a in checked if a.problem is problem]:
-            more = f" and {len(names) - MAX_NAMES_SHOWN} more"
-            shown = " ".join(names[:MAX_NAMES_SHOWN])
-            log.warning(text, len(names), shown + (more if len(names) > MAX_NAMES_SHOWN else ""))
+        _warn(text, [str(a.name) for a in checked if a.problem is problem])
+    free = [a for a in checked if a.is_free]
+    if not criteria.include_premium:
+        _warn("free but premium, left out, %d: %s", [str(a.name) for a in free if a.is_premium])
+        free = [a for a in free if not a.is_premium]
+    _warn("free but without a price, left out, %d: %s", [str(a.name) for a in free if not a.price])
+    if chosen:
+        found = {o.name for o in offers}
+        too_expensive = [
+            f"{a.name} ({a.price.per_year(tlds[a.name.extension].min_years)})"
+            for a in free
+            if a.price and a.name not in found
+        ]
+        limit = criteria.max_first_year
+        _warn(f"free but first year above {limit}, left out, %d: %s", too_expensive)
     return sorted(offers, key=lambda o: (_sort_amount(o.renew), o.first_year.amount, str(o.name)))
+
+
+def _warn(text: str, items: Sequence[str]) -> None:
+    """Log text with the number of items and the first few; nothing when there are none."""
+    if items:
+        more = f" and {len(items) - MAX_NAMES_SHOWN} more" if len(items) > MAX_NAMES_SHOWN else ""
+        log.warning(text, len(items), " ".join(items[:MAX_NAMES_SHOWN]) + more)
 
 
 def _offer(a: Availability, tld: Tld, criteria: Criteria) -> Offer | None:
