@@ -11,6 +11,7 @@ from .. import dns
 from ..client import TIMEOUT_SECONDS, Client
 from ..search import MAX_CHECKS
 from . import account, domain, find, login, zone
+from .completion import SHELLS, PrintScript
 from .help import ARGUMENTS, EXAMPLES, FIRST_USE, LOGIN, WARNINGS
 from .stdin import only_stdin
 
@@ -81,6 +82,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_global_options(parser, default=False)
     parser.add_argument("--version", action="version", version=f"%(prog)s {package_version()}")
+    parser.add_argument(
+        "--completion",
+        action=PrintScript,
+        choices=SHELLS,
+        help="print the script that makes the Tab key complete commands in this shell",
+    )
     commands = parser.add_subparsers(metavar="command", required=True)
 
     def command(name: str, function: Command, help_text: str) -> argparse.ArgumentParser:

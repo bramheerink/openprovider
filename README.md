@@ -16,12 +16,13 @@ This is not an official Openprovider project.
 ## Install
 
 ```sh
-uv tool install .        # the command, from a checkout; or: pipx install .
+uv tool install '.[completion]'     # the command, from a checkout; or: pipx install '.[completion]'
 uv add git+https://github.com/bramheerink/openprovider    # the library, in your project
 ```
 
-`./openprovider` runs the checkout without installing. For a shorter name, make an alias;
-`op` is already the name of 1Password's CLI.
+`[completion]` is for the Tab key, see the [guide](docs/cli.md#the-tab-key); without it the tool
+has no dependencies. `./openprovider` runs the checkout without installing. For a shorter name,
+make an alias; `op` is already the name of 1Password's CLI.
 
 ## On the command line
 

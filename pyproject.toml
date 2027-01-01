@@ -22,8 +22,11 @@ classifiers = [
 [project.scripts]
 openprovider = "openprovider.cli:main"
 
+[project.optional-dependencies]
+completion = ["argcomplete>=3.9.3"]
+
 [dependency-groups]
-dev = ["mypy>=1.18", "pytest>=8.4", "ruff>=0.14"]
+dev = ["argcomplete>=3.9.3", "mypy>=1.18", "pytest>=8.4", "ruff>=0.14"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/openprovider"]
