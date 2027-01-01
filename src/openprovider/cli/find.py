@@ -124,6 +124,7 @@ def cmd_check(client: Client, args: argparse.Namespace) -> None:
                     "currency": a.price.currency if a.price else None,
                     "is_premium": a.is_premium,
                     "reason": a.reason,
+                    "problem": a.problem,
                 }
                 for a in rows
             ]

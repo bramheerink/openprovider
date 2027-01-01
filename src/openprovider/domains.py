@@ -1,9 +1,11 @@
 """Domains in the account, and availability of domains that are not."""
 
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
+from enum import StrEnum
 from http import HTTPStatus
 from ipaddress import IPv4Address, IPv6Address
 from itertools import batched
@@ -113,6 +115,23 @@ class Domain:
         return _read_nameservers(self.raw)
 
 
+class Problem(StrEnum):
+    """Why there is no answer about a name."""
+
+    CALLS_LIMIT = "calls_limit"
+    """Openprovider refuses more checks for now, for some extensions after 60 names a minute."""
+    REGISTRY_BUSY = "registry_busy"
+    NO_ANSWER = "no_answer"
+
+
+# The API then says "active", as for a name that is taken, and only the reason tells. It has no
+# code for that. The reason of a name that is really taken differs per registry or is absent.
+PROBLEM_REASONS: Final = (
+    (re.compile(r"calls? limit|too many requests", re.IGNORECASE), Problem.CALLS_LIMIT),
+    (re.compile(r"registry is busy", re.IGNORECASE), Problem.REGISTRY_BUSY),
+)
+
+
 @dataclass(frozen=True)
 class Availability:
     name: DomainName
@@ -122,6 +141,8 @@ class Availability:
     price: Price | None
     """Registration price for the shortest period sold, excluding VAT."""
     is_premium: bool
+    problem: Problem | None = None
+    """Why the status is "unknown"."""
 
     @property
     def is_free(self) -> bool:
@@ -191,7 +212,8 @@ def check_domain(
 ) -> list[Availability]:
     """Availability and price, in the order given.
 
-    A name the API gives no answer about within timeout seconds gets the status "unknown".
+    A name the API gives no answer about within timeout seconds gets the status "unknown", and
+    so does one that it did not check, because of its limit on calls or a busy registry.
     Only when that goes for every name, this raises the error. on_result gets each answer as
     soon as it is there, in the thread that called this function.
     """
@@ -205,7 +227,7 @@ def check_domain(
         data = client.request("POST", "domains/check", body=body, timeout=timeout)
         return _parse_availabilities(names, get_objects(data, "results"))
 
-    def check(groups: Sequence[Sequence[DomainName]]) -> list[DomainName]:
+    def check(groups: Sequence[Sequence[DomainName]], *, is_first_try: bool) -> list[DomainName]:
         """Returns the names to ask about again, one by one."""
         failed: list[DomainName] = []
         pool = ThreadPoolExecutor(MAX_PARALLEL_CHECKS)
@@ -215,15 +237,23 @@ def check_domain(
                 names = futures[future]
                 try:
                     answers = future.result()
+                    if is_first_try:
+                        busy = [a.name for a in answers if a.problem is Problem.REGISTRY_BUSY]
+                        failed += busy
+                        answers = [a for a in answers if a.name not in busy]
                 except AuthenticationError:
                     raise
                 except (ApiError, TransportError, UnexpectedResponseError) as e:
-                    if len(names) > 1 and not _is_calls_limit(e):
+                    is_limit = _is_calls_limit(e)
+                    if len(names) > 1 and not is_limit:
                         failed += names
                         continue
                     errors.append(e)
+                    problem = Problem.CALLS_LIMIT if is_limit else Problem.NO_ANSWER
                     answers = [
-                        Availability(n, STATUS_UNKNOWN, str(e), None, is_premium=False)
+                        Availability(
+                            n, STATUS_UNKNOWN, str(e), None, is_premium=False, problem=problem
+                        )
                         for n in names
                     ]
                 for answer in answers:
@@ -237,7 +267,8 @@ def check_domain(
 
     client.ensure_login(timeout)
     # One bad name can spoil the answer for its group, so those are asked again one by one.
-    check([[name] for name in check(_groups(wanted))])
+    failed = check(_groups(wanted), is_first_try=True)
+    check([[name] for name in failed], is_first_try=False)
     if errors and all(a.is_unknown for a in found.values()):
         raise errors[0]
     return [found[name] for name in wanted]
@@ -316,12 +347,17 @@ def _parse_availability(name: DomainName, results: Sequence[JsonObject]) -> Avai
         raise UnexpectedResponseError(f"an answer about {name} without its name") from e
     if answered != parse_domain(str(name)):
         raise UnexpectedResponseError(f"an answer about {answered} instead of {name}")
+    status, reason = get_str(raw, "status"), get_str(raw, "reason")
+    problem = None
+    if status != STATUS_FREE:
+        problem = next((p for pattern, p in PROBLEM_REASONS if pattern.search(reason)), None)
     return Availability(
         name=name,
-        status=get_str(raw, "status"),
-        reason=get_str(raw, "reason"),
+        status=STATUS_UNKNOWN if problem else status,
+        reason=reason,
         price=parse_price(get_object(raw, "price")),
         is_premium=raw.get("is_premium") is True,
+        problem=problem,
     )
 
 

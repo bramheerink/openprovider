@@ -226,12 +226,17 @@ openprovider api domains.update_domain - < fields.json
 ```
 
 Some registries are slow or do not answer. `search` then shows what it did find and names
-the rest on standard error; `check` gives those the status `unknown`. You decide how long to
+the rest on standard error; `check` gives those the status `unknown`, and
+with `--json` a `problem`: `calls_limit`, `registry_busy` or `no_answer`. You decide how long to
 wait for each name: `--timeout 15` skips those without an answer after 15 seconds. The
 default is 60. Quite a few registries need 10 to 13 seconds, so a lower limit misses some.
 Names of one extension are checked 15 per request, with at most 24 requests at a
 time. When a group gets no answer, its names are asked again one by one, with the same limit,
 unless Openprovider says that its limit on calls was reached.
+
+Openprovider limits how many names you can check. For `.uk`, `.co.uk`, `.eu`, `.it`, `.fr`, `.ch`
+and some others that is about 60 a minute. What comes after that is not checked: `search` tells
+how many names, so "0 free" with that warning does not mean that all are taken.
 
 In a terminal, `search` counts the checks and shows each free name as soon as it is found.
 
