@@ -28,6 +28,16 @@ type Command = Callable[[Client, argparse.Namespace], None]
 type AddCommand = Callable[[str, Command, str], argparse.ArgumentParser]
 
 
+def positive(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"not a whole number above 0: {text!r}")
+    return value
+
+
 def amount(text: str) -> Decimal:
     """A price; accepts a decimal comma."""
     try:
@@ -146,6 +156,12 @@ def add_find_commands(command: AddCommand) -> None:
     )
     p.add_argument("--premium", action="store_true", help="include premium names")
     add_names(p)
+    p.add_argument(
+        "--limit",
+        type=positive,
+        metavar="N",
+        help="show only the N names with the cheapest renewal; all are checked",
+    )
     p.add_argument("--refresh", action="store_true", help="fetch the price list again")
     p.add_argument(
         "--max-checks",

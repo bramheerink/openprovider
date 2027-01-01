@@ -81,12 +81,13 @@ openprovider search 's?s' --tld li nl            # ? is a letter, # a digit, * e
 openprovider search s2s go2 --max-renew 10 --max-first-year 10
 openprovider search s2s --max-tld-length 3       # also .com, .net, .org, ...
 openprovider search s2s --json
+openprovider search s2s --limit 20               # the 20 with the cheapest renewal
 openprovider search 's?s' --tld li --names       # only the free names, one per line
 openprovider check - --names < ideas.txt         # which of these are free
 ```
 
 Results are sorted on the **renewal** price, so a 0.99 first year that renews at 30 is not on
-top. There is no price limit unless you give one: `--max-renew 15` skips extensions that cost
+top. After the table you see which extensions have the cheapest renewal. There is no price limit unless you give one: `--max-renew 15` skips extensions that cost
 more, before availability is checked, and tells which of those in `--tld` it skipped. Free
 premium names are left out with a warning unless you pass `--premium`; their renewal price is
 shown as unknown, `openprovider price` looks it up. To register one, agree to its price

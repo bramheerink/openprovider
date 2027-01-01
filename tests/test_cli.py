@@ -70,6 +70,33 @@ def test_question_to_register_has_the_price(
     assert api.writes == []
 
 
+def test_cheapest_renewal_is_easy_to_find(api: FakeApi, capsys: pytest.CaptureFixture[str]) -> None:
+    # The cheapest first year, in aa, has the most expensive renewal.
+    api.tlds = [tld("aa", 0.99, 30), tld("bb", 9, 8), tld("cc", 9, 6)]
+    api.taken = {"s1s.cc"}
+    cli.main(["search", "s1s", "s2s"])
+    assert capsys.readouterr().err.splitlines() == [
+        "5 free, cheapest renewal first",
+        "cheapest renewal: .cc 6.00 EUR (1 name), .bb 8.00 EUR (2 names), .aa 30.00 EUR (2 names)",
+    ]
+    cli.main(["search", "s1s", "s2s", "--limit", "2"])
+    shown = capsys.readouterr()
+    assert [line.split()[0] for line in shown.out.splitlines()[1:]] == ["s2s.cc", "s1s.bb"]
+    assert shown.err.startswith("5 free, 2 shown, cheapest renewal first\n")
+    cli.main(["search", "s1s", "s2s", "--limit", "2", "--names"])
+    assert capsys.readouterr() == ("s2s.cc\ns1s.bb\n", "")
+    cli.main(["search", "s1s", "s2s", "--limit", "1", "--json"])
+    assert [r["domain"] for r in json.loads(capsys.readouterr().out)] == ["s2s.cc"]
+
+
+@pytest.mark.parametrize("limit", ["0", "-1", "many"])
+def test_impossible_limit(api: FakeApi, capsys: pytest.CaptureFixture[str], limit: str) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["search", "s2s", f"--limit={limit}"])
+    assert "not a whole number above 0" in capsys.readouterr().err
+    assert api.logins == 0
+
+
 def test_only_the_free_names(
     api: FakeApi, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -102,20 +129,23 @@ def test_names_goes_with_no_other_output(
     assert api.logins == 0
 
 
+CHEAPEST = "cheapest renewal: .aa 8.00 EUR (1 name), .bb 8.00 EUR (1 name)\n"
+
+
 def test_search_shows_progress_on_a_terminal(
     api: FakeApi, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     api.tlds = [tld("aa", 5, 8), tld("bb", 5, 8)]
     api.taken = {"s1s.aa", "s1s.bb"}
     cli.main(["search", "s1s", "s2s"])
-    assert capsys.readouterr().err == "2 free\n"
+    assert capsys.readouterr().err == "2 free, cheapest renewal first\n" + CHEAPEST
     monkeypatch.setattr("sys.stderr.isatty", lambda: True)
     cli.main(["search", "s1s", "s2s"])
     shown = capsys.readouterr()
     assert "checked 0 of 4, 0 free" in shown.err
     # Answers come in any order; with two free of four, one is counted before the end.
     assert ", 1 free" in shown.err
-    assert shown.err.endswith("\r\x1b[K2 free\n")
+    assert shown.err.endswith("\r\x1b[K2 free, cheapest renewal first\n" + CHEAPEST)
     assert "s2s.aa" not in shown.err
     assert shown.out.count("s2s.aa") == 1
     for option in ["--json", "--names"]:
