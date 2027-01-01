@@ -3,6 +3,12 @@
 While the version starts with 0, a new minor version can break code and scripts. What breaks is
 listed first.
 
+## 0.8.0
+
+- The library and the tool use `/v1`, as Openprovider switches off `/v1beta` on 30 June 2027.
+  You log in once more, and the price list is fetched again. Did you set `OPENPROVIDER_API` or
+  `api_url` to `/v1beta` yourself? Then change that too.
+
 ## 0.7.1
 
 - **Fixed:** names that Openprovider did not check, because of its limit on calls or a busy

@@ -16,7 +16,7 @@ client = Client(Config(username="me", password="secret"))
 |---|---|---|
 | `username` | | |
 | `password` | | the password, or a function that gets it; only called to log in |
-| `api_url` | `https://api.openprovider.eu/v1beta` | **the live API** |
+| `api_url` | `https://api.openprovider.eu/v1` | **the live API** |
 | `ip` | `0.0.0.0` | tie the login token to this address; the default is any |
 | `cache_dir` | `None` | where to keep the token and price list between runs |
 
