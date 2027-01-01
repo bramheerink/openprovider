@@ -3,6 +3,11 @@
 While the version starts with 0, a new minor version can break code and scripts. What breaks is
 listed first.
 
+## 0.10.1
+
+- **Fixed:** `search` said that it was getting the prices, also when it was not. It now says so
+  only when it fetches the whole price list, which is the slow part.
+
 ## 0.10.0
 
 - `search` ends with the extensions that have the cheapest renewal, as the top of a long table

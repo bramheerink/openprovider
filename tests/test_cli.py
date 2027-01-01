@@ -153,6 +153,22 @@ def test_search_shows_progress_on_a_terminal(
         assert capsys.readouterr().err == ""
 
 
+def test_search_tells_about_prices_only_when_it_fetches_the_whole_list(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.tlds = [tld("aa", 5, 8)]
+    monkeypatch.setattr("sys.stderr.isatty", lambda: True)
+    for options, is_told in [
+        (["--tld", "aa"], False),
+        ([], True),
+        ([], False),  # cached by the search before it
+        (["--refresh"], True),
+        (["--refresh", "--tld", "aa"], False),
+    ]:
+        cli.main(["search", "s2s", *options])
+        assert ("getting the prices" in capsys.readouterr().err) is is_told, options
+
+
 def test_price_of_an_extension_and_of_a_name(
     api: FakeApi, capsys: pytest.CaptureFixture[str]
 ) -> None:

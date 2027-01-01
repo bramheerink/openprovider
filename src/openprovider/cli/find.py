@@ -114,8 +114,10 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
     )
     patterns = words(args.patterns)
     is_for_people = not (args.json or args.names)
+    # The prices of the extensions in --tld take only a second.
+    is_slow = not args.tld and (args.refresh or not tlds.is_price_list_cached(client))
     try:
-        with waiting(GETTING_PRICES, is_shown=is_for_people):
+        with waiting(GETTING_PRICES, is_shown=is_for_people and is_slow):
             offers = search(
                 client,
                 patterns,

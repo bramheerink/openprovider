@@ -72,6 +72,11 @@ def list_tlds(client: Client, names: Sequence[str] = (), *, refresh: bool = Fals
     return [_parse(r) for r in rows]
 
 
+def is_price_list_cached(client: Client) -> bool:
+    """Whether list_tlds() has all extensions at hand, without 20 seconds of fetching."""
+    return isinstance(client.read_cache(TLD_CACHE, TLD_MAX_AGE_SECONDS), list)
+
+
 def cached_names(client: Client) -> list[str]:
     """Names of the extensions in the cached price list, however old. Empty without one."""
     cached = client.read_cache(TLD_CACHE, math.inf)
