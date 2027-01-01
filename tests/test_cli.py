@@ -106,15 +106,16 @@ def test_search_shows_progress_on_a_terminal(
     api: FakeApi, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     api.tlds = [tld("aa", 5, 8), tld("bb", 5, 8)]
-    api.taken = {"s1s.aa", "s1s.bb", "s2s.bb"}
+    api.taken = {"s1s.aa", "s1s.bb"}
     cli.main(["search", "s1s", "s2s"])
-    assert capsys.readouterr().err == "1 free\n"
+    assert capsys.readouterr().err == "2 free\n"
     monkeypatch.setattr("sys.stderr.isatty", lambda: True)
     cli.main(["search", "s1s", "s2s"])
     shown = capsys.readouterr()
     assert "checked 0 of 4, 0 free" in shown.err
+    # Answers come in any order; with two free of four, one is counted before the end.
     assert ", 1 free" in shown.err
-    assert shown.err.endswith("\r\x1b[K1 free\n")
+    assert shown.err.endswith("\r\x1b[K2 free\n")
     assert "s2s.aa" not in shown.err
     assert shown.out.count("s2s.aa") == 1
     for option in ["--json", "--names"]:
