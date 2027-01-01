@@ -3,6 +3,12 @@
 While the version starts with 0, a new minor version can break code and scripts. What breaks is
 listed first.
 
+## 0.10.2
+
+- **Fixed:** the renewal price of `.as`, `.pa`, `.com.pa`, `.com.bd`, `.com.bs`, `.com.cw`,
+  `.net.bs` and `.org.bs` was half of the real one. They are registered for two years, but their
+  listed renewal price is for one.
+
 ## 0.10.1
 
 - **Fixed:** `search` said that it was getting the prices, also when it was not. It now says so

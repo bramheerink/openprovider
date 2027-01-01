@@ -18,7 +18,7 @@ from .output import readable, show_json, show_line, show_object
 from .stdin import ask, is_yes, words
 
 CLEAR_LINE: Final = "\r\x1b[K"
-GETTING_PRICES: Final = "getting the prices, this can take 20 seconds"
+GETTING_PRICES: Final = "getting the prices, this can take 30 seconds"
 EXTENSIONS_IN_SUMMARY: Final = 5
 PRICE_ORDERS: Final = ("renewal", "first-year", "tld")
 
