@@ -70,6 +70,38 @@ def test_question_to_register_has_the_price(
     assert api.writes == []
 
 
+def test_only_the_free_names(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.tlds = [tld("aa", 5, 8), tld("bb", 5, 9)]
+    api.taken = {"s1s.aa"}
+    cli.main(["search", "s1s", "s2s", "--names"])
+    assert capsys.readouterr() == ("s2s.aa\ns1s.bb\ns2s.bb\n", "3 free\n")
+    api.unanswered = {"s3s.bb"}
+    monkeypatch.setattr("sys.stdin", io.StringIO("s1s.aa\ns2s.aa\ns3s.bb\n"))
+    cli.main(["check", "-", "--names"])
+    shown = capsys.readouterr()
+    assert shown.out == "s2s.aa\n"
+    assert "1 not checked" in shown.err
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["search", "s2s", "--names", "--json"],
+        ["check", "s2s.aa", "--names", "--json"],
+        ["search", "s2s", "--names", "--register", "--owner", "XX1"],
+    ],
+)
+def test_names_goes_with_no_other_output(
+    api: FakeApi, capsys: pytest.CaptureFixture[str], options: list[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(options)
+    assert "--names" in capsys.readouterr().err
+    assert api.logins == 0
+
+
 def test_search_shows_progress_on_a_terminal(
     api: FakeApi, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -81,6 +81,8 @@ openprovider search 's?s' --tld li nl            # ? is a letter, # a digit, * e
 openprovider search s2s go2 --max-renew 10 --max-first-year 10
 openprovider search s2s --max-tld-length 3       # also .com, .net, .org, ...
 openprovider search s2s --json
+openprovider search 's?s' --tld li --names       # only the free names, one per line
+openprovider check - --names < ideas.txt         # which of these are free
 ```
 
 Results are sorted on the **renewal** price, so a 0.99 first year that renews at 30 is not on

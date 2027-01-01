@@ -27,6 +27,11 @@ def show_progress(progress: Progress) -> None:
     print(f"{CLEAR_LINE}{counter}", end="", file=sys.stderr, flush=True)
 
 
+def check_names_option(args: argparse.Namespace) -> None:
+    if args.names and args.json:
+        raise ValueError("--names and --json are two kinds of output: pass one of them")
+
+
 def check_register_options(args: argparse.Namespace) -> None:
     """Before the search, so that it is not for nothing."""
     if not args.register:
@@ -35,6 +40,8 @@ def check_register_options(args: argparse.Namespace) -> None:
         return
     if not args.owner:
         raise ValueError("--register needs --owner; openprovider contacts lists the handles")
+    if args.names:
+        raise ValueError("--register shows what the names cost, so it does not go with --names")
     if args.json or not sys.stdin.isatty():
         raise ValueError("--register asks what to register, so it needs a terminal and no --json")
     settings(args)
@@ -60,6 +67,7 @@ def choose(offers: Sequence[Offer]) -> list[Offer]:
 
 
 def cmd_search(client: Client, args: argparse.Namespace) -> None:
+    check_names_option(args)
     check_register_options(args)
     criteria = Criteria(
         tlds=tuple(args.tld),
@@ -95,6 +103,10 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
                 for o in offers
             ]
         )
+    if args.names:
+        for o in offers:
+            show_line(str(o.name))
+        return show_line(f"{len(offers)} free", sys.stderr)
     if offers:
         show_line(f"{'DOMAIN':25} {'RENEWAL/YR':>14} {'FIRST YEAR':>14}")
     for o in offers:
@@ -119,6 +131,7 @@ def cmd_search(client: Client, args: argparse.Namespace) -> None:
 
 
 def cmd_check(client: Client, args: argparse.Namespace) -> None:
+    check_names_option(args)
     wanted = [domains.parse_domain(d) for d in words(args.domains)]
     rows = domains.check_domain(client, wanted, timeout=args.timeout)
     if args.json:
@@ -136,6 +149,14 @@ def cmd_check(client: Client, args: argparse.Namespace) -> None:
                 for a in rows
             ]
         )
+    if args.names:
+        for a in rows:
+            if a.is_free:
+                show_line(str(a.name))
+        unknown = sum(a.problem is not None for a in rows)
+        if unknown:
+            show_line(f"{unknown} not checked; leave out --names to see why", sys.stderr)
+        return
     for a in rows:
         notes = f"{'premium ' if a.is_premium else ''}{a.reason}{readable(a.name)}"
         show_line(f"{a.name!s:35} {a.status:10} {a.price or ''!s:>12}  {notes}")
