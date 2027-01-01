@@ -32,6 +32,8 @@ class FakeApi:
     logins: int = 0
     taken: set[str] = field(default_factory=set)
     premium: set[str] = field(default_factory=set)
+    renewed_per_year: set[str] = field(default_factory=set)
+    """Extensions whose listed renewal price is for one year, whatever min_period says."""
     tlds: list[dict[str, object]] = field(default_factory=list)
     records: list[dict[str, object]] = field(default_factory=list)
     writes: list[tuple[str, str, object]] = field(default_factory=list)
@@ -73,8 +75,13 @@ class FakeApi:
             key = "renew_price" if query["operation"] == ["renew"] else "reseller_price"
             assert isinstance(found["prices"], dict)
             amount = found["prices"][key]["reseller"]["price"] * int(query["period"][0])
+            if key == "renew_price" and found["name"] not in self.renewed_per_year:
+                assert isinstance(found["min_period"], int)
+                amount /= found["min_period"]
             name = f"{query['domain.name'][0]}.{query['domain.extension'][0]}"
             is_premium = name in self.premium
+            if query["domain.extension"][0] in self.unanswered:
+                raise ConnectionResetError
             return 200, {
                 "code": 0,
                 "data": {"price": price(amount), "is_premium": is_premium},

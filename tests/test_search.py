@@ -281,6 +281,23 @@ def test_multi_year_prices_are_compared_per_year(api: FakeApi, client: Client) -
     ]
 
 
+def test_renewal_price_that_is_for_one_year(api: FakeApi, client: Client) -> None:
+    api.tlds = [tld("aa", 30, 20, min_years=2), tld("bb", 30, 20, min_years=2)]
+    api.renewed_per_year = {"aa"}
+    for names in [], ["aa", "bb"], []:  # the last one comes from the cache
+        yearly = {t.name: str(t.yearly_renewal) for t in list_tlds(client, names)}
+        assert yearly == {"aa": "20.00 EUR", "bb": "10.00 EUR"}
+
+
+def test_renewal_price_is_unknown_when_its_period_is(
+    api: FakeApi, client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    api.tlds = [tld("aa", 30, 20, min_years=2), tld("bb", 12, 12)]
+    api.unanswered = {"aa"}
+    assert [t.yearly_renewal is None for t in list_tlds(client)] == [True, False]
+    assert "renewal price of .aa is unknown" in caplog.text
+
+
 @pytest.mark.parametrize("results", [[], [{}], [{"domain": "other.aa", "status": "free"}]])
 def test_answer_that_is_not_about_the_name(
     api: FakeApi, client: Client, monkeypatch: pytest.MonkeyPatch, results: list[object]
