@@ -11,6 +11,7 @@ listed first.
 - `search` tells which extensions in `--tld` and which free names your price limit leaves out,
   and which free names it leaves out because they are premium.
 - `search --register` shows the price in the question.
+- `search --names` and `check --names` print only the free names, one per line.
 
 ## 0.8.0
 

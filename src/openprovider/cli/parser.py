@@ -145,6 +145,7 @@ def add_find_commands(command: AddCommand) -> None:
         "--max-first-year", type=amount, help="highest price for the first year (default: no limit)"
     )
     p.add_argument("--premium", action="store_true", help="include premium names")
+    add_names(p)
     p.add_argument("--refresh", action="store_true", help="fetch the price list again")
     p.add_argument(
         "--max-checks",
@@ -163,6 +164,7 @@ def add_find_commands(command: AddCommand) -> None:
 
     p = command("check", find.cmd_check, "availability and registration price")
     p.add_argument("domains", nargs="+", help="domain names; - reads them from stdin")
+    add_names(p)
     add_timeout(p)
     p = command("price", find.cmd_price, "first-year and renewal price of a name or an extension")
     p.add_argument(
@@ -355,6 +357,10 @@ def add_contact_details(parser: argparse.ArgumentParser, required: bool) -> None
     parser.add_argument("--vat", help="VAT number")
     parser.add_argument("--registration-number", help="number in the company register")
     parser.add_argument("--comments")
+
+
+def add_names(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--names", action="store_true", help="only the free names, one per line")
 
 
 def add_timeout(parser: argparse.ArgumentParser) -> None:
