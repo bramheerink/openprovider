@@ -138,7 +138,9 @@ says that the login has expired, it is sent once more: the first one was refused
   gives the records to remove or replace. A long TXT value stays in one piece; Openprovider
   splits it.
 - **Checks** go 15 names per request, at most 24 requests at a time. A name without an answer
-  gets the status `unknown`; other statuses are as Openprovider gives them.
+  gets the status `unknown`, and `problem` tells why: `CALLS_LIMIT`, `REGISTRY_BUSY` or
+  `NO_ANSWER`. Openprovider itself calls a name that it did not check `active`, like one that is
+  taken. Other statuses are as Openprovider gives them.
 - **Lists** have all pages. When there are fewer results than Openprovider reports, a warning is
   logged.
 - **Time**: every request has a timeout, 60 seconds unless you pass another.

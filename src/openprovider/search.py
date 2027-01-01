@@ -10,12 +10,19 @@ from typing import Final
 
 from . import _validate
 from .client import TIMEOUT_SECONDS, Client
-from .domains import Availability, DomainName, check_domain, parse_domain
+from .domains import Availability, DomainName, Problem, check_domain, parse_domain
 from .errors import InvalidInputError
 from .money import Price
 from .tlds import Tld, list_tlds
 
 MAX_CHECKS: Final = 1000
+MAX_NAMES_SHOWN: Final = 10
+PROBLEM_TEXTS: Final = {
+    Problem.CALLS_LIMIT: "not checked, the limit of Openprovider was reached; "
+    "ask again in a minute about %d: %s",
+    Problem.REGISTRY_BUSY: "not checked, the registry is busy, %d: %s",
+    Problem.NO_ANSWER: "no answer about %d: %s",
+}
 
 log = logging.getLogger("openprovider")
 WILDCARDS: Final = {
@@ -137,9 +144,11 @@ def search(
     if on_progress:
         on_progress(Progress(0, count))
     checked = check_domain(client, wanted, timeout=timeout, on_result=add)
-    unknown_names = [str(a.name) for a in checked if a.is_unknown]
-    if unknown_names:
-        log.warning("no answer about %d: %s", len(unknown_names), " ".join(unknown_names))
+    for problem, text in PROBLEM_TEXTS.items():
+        if names := [str(a.name) for a in checked if a.problem is problem]:
+            more = f" and {len(names) - MAX_NAMES_SHOWN} more"
+            shown = " ".join(names[:MAX_NAMES_SHOWN])
+            log.warning(text, len(names), shown + (more if len(names) > MAX_NAMES_SHOWN else ""))
     return sorted(offers, key=lambda o: (_sort_amount(o.renew), o.first_year.amount, str(o.name)))
 
 

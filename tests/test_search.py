@@ -9,6 +9,7 @@ from openprovider.domains import (
     CODE_CALLS_LIMIT,
     NAMES_PER_CHECK,
     Availability,
+    Problem,
     check_domain,
     parse_domain,
 )
@@ -108,6 +109,49 @@ def test_calls_limit_is_not_answered_with_more_calls(
     with pytest.raises(ApiError, match="Calls limit"):
         check_domain(client, [parse_domain(f"n{i}.aa") for i in range(NAMES_PER_CHECK)])
     assert calls == 1
+
+
+@pytest.mark.parametrize(
+    ("reason", "problem"),
+    [
+        ("Calls limit has been reached", Problem.CALLS_LIMIT),
+        ("Registry is busy", Problem.REGISTRY_BUSY),
+        ("Registered", None),
+        ("Domain name not available", None),
+        ("", None),
+    ],
+)
+def test_name_that_was_not_checked_is_not_taken(
+    api: FakeApi,
+    client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    reason: str,
+    problem: Problem | None,
+) -> None:
+    """The API says "active" for both, and only the reason tells them apart."""
+    api.tlds = [tld("aa", 5, 5)]
+    asked = 0
+
+    def check(wanted: list[dict[str, str]]) -> tuple[int, dict[str, object]]:
+        nonlocal asked
+        asked += 1
+        results = [
+            {"domain": f"{d['name']}.{d['extension']}", "status": "active", "reason": reason}
+            for d in wanted
+        ]
+        return 200, {"code": 0, "data": {"results": results}}
+
+    monkeypatch.setattr(api, "check", check)
+    found = check_domain(client, [parse_domain(f"n{i}.aa") for i in range(12)])
+    assert {a.problem for a in found} == {problem}
+    assert {a.is_registered for a in found} == {problem is None}
+    assert {a.is_unknown for a in found} == {problem is not None}
+    # Asking again at once helps with a busy registry, and makes it worse at a limit.
+    assert asked == (13 if problem is Problem.REGISTRY_BUSY else 1)
+    assert search(client, ["?"], Criteria()) == []
+    assert ("about 26" in caplog.text) == (problem is Problem.CALLS_LIMIT)
+    assert ("and 16 more" in caplog.text) == (problem is not None)
 
 
 def test_progress(api: FakeApi, client: Client) -> None:

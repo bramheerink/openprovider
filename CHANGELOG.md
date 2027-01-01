@@ -3,6 +3,12 @@
 While the version starts with 0, a new minor version can break code and scripts. What breaks is
 listed first.
 
+## 0.7.1
+
+- **Fixed:** names that Openprovider did not check, because of its limit on calls or a busy
+  registry, were shown as taken. They are now `unknown`, and `search` warns how many there are.
+  `Availability.problem`, and `problem` in the JSON of `check`, tell why.
+
 ## 0.7.0
 
 - **Breaking:** `dns.list_zones`, `dns.list_groups` and `customers.list_domain_email_verifications`
