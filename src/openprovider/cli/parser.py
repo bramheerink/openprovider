@@ -5,7 +5,7 @@ import sys
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
 from importlib.metadata import PackageNotFoundError, version
-from typing import Final, NoReturn
+from typing import Any, Final, NoReturn
 
 from .. import dns
 from ..client import TIMEOUT_SECONDS, Client
@@ -65,6 +65,15 @@ def add_global_options(parser: argparse.ArgumentParser, default: object) -> None
 class Parser(argparse.ArgumentParser):
     """Shows the example when the arguments are wrong, not only what is missing."""
 
+    def add_argument(self, *names: Any, **options: Any) -> argparse.Action:
+        """With the usual explanation of an argument, unless it has its own."""
+        action = super().add_argument(*names, **options)
+        text = action.help or ARGUMENTS[action.dest]
+        if options.get("required"):
+            text += " (required)"
+        action.help = text.replace("%(default)s", str(action.default))
+        return action
+
     def error(self, message: str) -> NoReturn:
         self.print_usage(sys.stderr)
         hint = f"{self.epilog}\n" if self.epilog else ""
@@ -108,9 +117,6 @@ def build_parser() -> argparse.ArgumentParser:
     add_domain_commands(command)
     add_zone_commands(command)
     add_account_commands(command)
-    for sub in commands.choices.values():
-        for argument in sub._actions:
-            argument.help = argument.help or ARGUMENTS[argument.dest]
     return parser
 
 

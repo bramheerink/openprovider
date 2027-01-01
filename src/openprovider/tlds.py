@@ -1,5 +1,6 @@
 """Extensions Openprovider sells, with their prices."""
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
@@ -65,6 +66,12 @@ def list_tlds(client: Client, names: Sequence[str] = (), *, refresh: bool = Fals
     rows = client.list_all("tlds", params)
     client.write_cache(TLD_CACHE, rows)
     return [_parse(r) for r in rows]
+
+
+def cached_names(client: Client) -> list[str]:
+    """Names of the extensions in the cached price list, however old. Empty without one."""
+    cached = client.read_cache(TLD_CACHE, math.inf)
+    return [get_str(as_object(r), "name") for r in cached] if isinstance(cached, list) else []
 
 
 def get_tld(client: Client, name: str) -> JsonObject:

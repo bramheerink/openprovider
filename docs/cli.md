@@ -5,8 +5,7 @@ and an example.
 
 ## The Tab key
 
-Press Tab to complete a command, option, record type or API operation; press it twice to see
-what is possible and what it is for:
+Press Tab to complete what you type; press it twice to see what fits there and what it is for:
 
 ```console
 $ openprovider ns<Tab><Tab>
@@ -15,6 +14,13 @@ nsgroup-rm   remove a nameserver group
 nsgroup-set  replace the nameservers of a group
 nsgroups     list nameserver groups
 ns           show or set nameservers
+
+$ openprovider register example.li --owner <Tab><Tab>
+XX123456-NL  Example BV
+XX654321-NL  Ann Smith
+
+$ openprovider dns-add example.com A <Tab><Tab>
+<name>  www or www.example.com; @ is the zone itself
 ```
 
 This needs the `argcomplete` package, which `uv tool install '.[completion]'` includes. Turn it on
@@ -27,7 +33,12 @@ openprovider --completion bash > ~/.local/share/bash-completion/completions/open
 
 That needs the `bash-completion` package of your system. Without it, put
 `eval "$(openprovider --completion bash)"` in `~/.bashrc`. There are also scripts for `zsh` and
-`fish`. Completing never contacts Openprovider, so it does not know your domains.
+`fish`.
+
+It also completes your own domains, zones, contact handles and nameserver groups, once you have
+listed them with `domains`, `zones`, `contacts` and `nsgroups`. Completing never contacts
+Openprovider: it uses what those commands left in `~/.cache/openprovider`, readable by you alone.
+Run them again to add new ones.
 
 ## Credentials
 

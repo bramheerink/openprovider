@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from openprovider import cli
-from openprovider.cli.completion import explained
+from openprovider import Client, Config, cli
+from openprovider.cli.completion import CONTACTS, DOMAINS, GROUPS, explained, remember, remembered
 
 FIRST_TAB = "9"
 SECOND_TAB = "63"
@@ -20,6 +20,12 @@ type PressTab = Callable[..., list[str]]
 
 @pytest.fixture
 def press_tab(tmp_path: Path) -> PressTab:
+    client = Client(Config("me", "secret", cache_dir=tmp_path / ".cache/openprovider"))
+    remember(client, DOMAINS, {"example.com": "expires 2027-05-01"})
+    remember(client, CONTACTS, {"XX1": "Example BV", "XX2": "Ann Smith"})
+    remember(client, GROUPS, {"mine": "ns1.example.net", "other": "ns2.example.net"})
+    client.write_cache("tlds.json", [{"name": "com"}, {"name": "co.uk"}, {"name": "nl"}])
+
     def press(line: str, tab: str = FIRST_TAB) -> list[str]:
         answer = tmp_path / "answer"
         asked = {
@@ -29,9 +35,8 @@ def press_tab(tmp_path: Path) -> PressTab:
             "_ARGCOMPLETE": "1",
             "_ARGCOMPLETE_SHELL": "bash",
             "_ARGCOMPLETE_STDOUT_FILENAME": str(answer),
-            # There is nothing here, so this fails if completing would contact the API.
             "HOME": str(tmp_path),
-            "OPENPROVIDER_API": "http://127.0.0.1:9",
+            "OPENPROVIDER_USERNAME": "me",
         }
         command = [sys.executable, "-m", "openprovider"]
         done = subprocess.run(command, env=os.environ | asked, check=True, capture_output=True)
@@ -49,7 +54,16 @@ def press_tab(tmp_path: Path) -> PressTab:
         ("openprovider autorenew example.com o", ["on", "off"]),
         ("openprovider dns example.com --type T", ["TLSA", "TXT"]),
         ("openprovider api ssl.list_o", ["ssl.list_orders "]),
-        ("openprovider delete ", [""]),  # not the files in this directory
+        ("openprovider delete x", [""]),  # not the files in this directory
+        ("openprovider delete ex", ["example.com "]),
+        ("openprovider register ex", [""]),  # that one is yours already
+        ("openprovider zone-create ex", ["example.com "]),
+        ("openprovider register new.li --owner ", ["XX1", "XX2"]),
+        ("openprovider nsgroup-rm ", ["mine", "other"]),
+        ("openprovider tld co", ["co.uk", "com"]),
+        ("openprovider set example.com is_l", ["is_locked="]),
+        ("openprovider api domains.get_domain id=7 is_", ["is_deleted="]),
+        ("openprovider raw P", ["POST", "PUT"]),
         ("openprovider delete example.com -y", ["-y "]),
     ],
 )
@@ -64,11 +78,30 @@ def test_second_tab_explains(press_tab: PressTab) -> None:
     assert "(default: 15)" in line
 
 
+def test_explains_what_it_cannot_complete(press_tab: PressTab) -> None:
+    for tab in (FIRST_TAB, SECOND_TAB):
+        lines = [line.split(maxsplit=1) for line in press_tab("openprovider register ", tab)]
+        assert lines == [["<domain>", "full domain name, as in example.com"], []]
+    # There can be nameservers here, but also options.
+    names = [line.split()[0] for line in press_tab("openprovider ns example.com ") if line.strip()]
+    assert names[0] == "<nameservers>"
+    assert "--accept-dnssec" in names
+    # Everything that is needed is there, so only options are left.
+    assert "--owner" in press_tab("openprovider register new.li ")
+    assert press_tab("openprovider contact ", SECOND_TAB)[0].split() == ["XX1", "Example", "BV"]
+
+
+def test_nothing_is_known_before_login(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("OPENPROVIDER_USERNAME", raising=False)
+    assert remembered(DOMAINS) == {}
+
+
 def test_explanation_fits_the_terminal() -> None:
     lines = list(explained({"a": "x" * 500, "b": "short", "c": ""}))
     assert max(map(len, lines)) < 500
     assert lines[2] == "c"
-    assert list(explained({"on": "same", "off": "same"})) == ["on", "off"]
+    assert list(explained({"on": "same", "off": "same"})) == ["on", "off", "(same)"]
 
 
 @pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])

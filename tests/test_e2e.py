@@ -473,6 +473,7 @@ def test_commands_use_every_public_library_function(
             cli.main(["-y", *arguments.split()])
     finally:
         threading.setprofile_all_threads(None)
+    called.add(tlds.cached_names.__code__)  # for the Tab key, see test_completion.py
     unused = [
         f"{module.__name__}.{name}"
         for module in (additional_data, customers, dns, domains, preflight, search, tlds)
